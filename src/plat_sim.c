@@ -95,5 +95,6 @@ long plat_clock(void) { return now_ms() / 1000; }
 long plat_sleep_begin(void) { return plat_clock(); }
 bool plat_suspend_prepare(void) { return true; }
 bool plat_suspend(int s) { if (getenv("GLIDE_TRACE")) fprintf(stderr, "suspend (alarm %d)\n", s); return true; }
+void plat_screen_on(void) { }
 void plat_sleep_end(void) { }
 void plat_poweroff(void) { fprintf(stderr, "POWER OFF\n"); }

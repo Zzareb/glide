@@ -273,6 +273,14 @@ static void open_checked(int i)
 	else open_book(i);
 }
 
+// Reading today, for the sleep screen.  Days are counted in local time.
+static int day_of(time_t t) { struct tm tm; localtime_r(&t, &tm); tm.tm_hour = 12; tm.tm_min = tm.tm_sec = 0; return (int)(timegm(&tm) / 86400); }
+static void stat_add(int secs, int pages)
+{
+	int d = day_of(time(NULL));
+	if (d != S.day) { S.streak = d == S.day + 1 ? S.streak + 1 : 1; S.day = d; S.day_secs = S.day_pages = 0; }
+	S.day_secs = MINI(S.day_secs + secs, 86400); S.day_pages += pages;
+}
 static void turn(int dir)
 {
 	View v = cur;
@@ -280,6 +288,7 @@ static void turn(int dir)
 	if (dir > 0) {   // learn the reader's pace, ignoring flicking through and breaks
 		float dt = (now_ms() - page_since) / 1000.f;
 		if (dt > 4 && dt < 240 && v.sub == 0) st.sec_per_page = st.sec_per_page * 0.85f + dt * 0.15f;
+		if (dt > 4) stat_add((int)(dt < 240 ? dt : st.sec_per_page), v.sub == 0);   // after a break, count a usual page
 	}
 	bool newch = v.ch != cur.ch;
 	go(v, false); turns_since_full++;
@@ -386,7 +395,7 @@ static void draw_cover(LibBook *b, int x, int y)
 enum { BATTERY_W = 150 };
 static void draw_battery(int x, int base, int size)
 {
-	char t[12]; bool chg; int b = plat_battery(&chg), h = 20, w = 40, tw, y = base - h;
+	char t[12]; bool chg; int b = plat_battery(&chg), h = size * 20 / 27, w = 2 * h, tw, y = base - h;
 	if (b < 0) return;
 	snprintf(t, sizeof t, "%d%%", b); tw = text_width(t, size, false);
 	draw_text(x - tw - 2, base, tw + 4, t, size, false, AL_L, 70);
@@ -608,6 +617,7 @@ static const char *const n_tap[] = { "Next page", "Previous page", "Menu", "Ligh
 static const char *const n_btn[] = { "Normal", "Swapped" };
 static const char *const n_sleep[] = { "Never", "2 minutes", "5 minutes", "10 minutes", "20 minutes", "60 minutes" };
 static const int v_sleep[] = { 0, 2, 5, 10, 20, 60 };
+static const char *const n_screen[] = { "Dashboard", "Cover" };
 static const char *const n_off[] = { "Never", "12 hours", "1 day", "2 days", "7 days" };
 static const int v_off[] = { 0, 12, 24, 48, 168 };
 static int font_ix;
@@ -642,6 +652,7 @@ static const Row r_set[] = {
 	{ "Sleep after", &S.sleep_min, 1, SEG(n_sleep), .vals = v_sleep },
 	{ "Power off after", &S.poweroff_h, 1, SEG(n_off), .vals = v_off },
 	{ "Sleep with cover", &S.sleep_cover, SEG(n_onoff) },
+	{ "Sleep screen", &S.sleep_screen, SEG(n_screen) },
 };
 static const char *const n_auto[] = { "Off", "Warmth", "Both" };
 static const char *const n_bed[] = { "20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00" };
@@ -940,7 +951,73 @@ static void prepare_sleep_image(void)   // done ahead of time so that sleeping i
 	file_write_atomic(p, bk->path, strlen(bk->path));
 	free(px);
 }
-static void draw_sleep(const char *line)
+// The cover, without the white around it, scaled down to fit a box.  Returns false if there is none.
+static bool small_cover(const uint8_t *px, int x, int y, int w, int h)
+{
+	int x0 = PANEL_W, x1 = -1, y0 = -1, y1 = -1;
+	for (int j = 0; j < PANEL_H; j++) {
+		const uint8_t *r = px + (size_t)j * PANEL_W; int a = 0, b = PANEL_W - 1;
+		while (a < PANEL_W && r[a] > 250) a++;
+		if (a == PANEL_W) continue;
+		while (r[b] > 250) b--;
+		if (y0 < 0) y0 = j;
+		y1 = j; x0 = MINI(x0, a); x1 = MAXI(x1, b);
+	}
+	int sw = x1 - x0 + 1, sh = y1 - y0 + 1;
+	if (x1 < 0 || sw < 100 || sh < 100) return false;
+	float k = MAXI(1, fz_max((float)sw / w, (float)sh / h));
+	int dw = MAXI(1, (int)(sw / k)), dh = MAXI(1, (int)(sh / k)), ox = x + (w - dw) / 2, oy = y + (h - dh) / 2;
+	draw_fill(ox - 2, oy - 2, dw + 4, dh + 4, 90);
+	for (int j = 0; j < dh; j++) for (int i = 0; i < dw; i++) {
+		int a = x0 + (int)(i * k), b = MINI(x1 + 1, MAXI(a + 1, x0 + (int)((i + 1) * k))), c = y0 + (int)(j * k), d = MINI(y1 + 1, MAXI(c + 1, y0 + (int)((j + 1) * k))), sum = 0, n = 0;
+		for (int v = c; v < d; v++) for (int u = a; u < b; u++) { sum += px[(size_t)v * PANEL_W + u]; n++; }
+		canvas[(size_t)(oy + j) * C.w + ox + i] = (uint8_t)(n ? sum / n : 255);
+	}
+	return true;
+}
+static void dashboard(const uint8_t *px, time_t now, time_t since)
+{
+	const int m = 90, in = C.w - 2 * m;
+	struct tm tm; char t[220], u[80];
+	localtime_r(&now, &tm);
+	strftime(t, sizeof t, "%A", &tm); draw_text(m - 4, 210, 800, t, 120, true, AL_L, 0);
+	strftime(u, sizeof u, "%B %Y", &tm); snprintf(t, sizeof t, "%d %s", tm.tm_mday, u); draw_text(m, 300, 800, t, 56, false, AL_L, 60);
+	draw_battery(C.w - m, 196, 46);
+	LibBook *b = cur_lib;
+	if (!b) for (int i = 0; i < nlib; i++) if (lib[i]->last_read > 0 && (!b || lib[i]->last_read > b->last_read)) b = lib[i];
+	int y = 390;
+	if (b) {
+		int x = m + 440, w = C.w - m - 50 - x;
+		draw_round(m, y, in, 610, 30, 255, 0);
+		if (!px || !small_cover(px, m + 50, y + 65, 340, 480)) draw_cover(b, m + 50 + (340 - THUMB_W) / 2, y + 65 + (480 - THUMB_H) / 2);
+		int n = draw_text_wrap(x, y + 125, w, 3, b->title, 58, true, AL_L, 0, 68);
+		draw_text(x, y + 125 + n * 68 - 8, w, b->author, 36, false, AL_L, 60);
+		float f = bk ? book_progress(bk, cur) : b->progress / 100.f;
+		if (bk) {
+			foot_text(7, t, sizeof t); draw_text(x, y + 400, w, t, 34, false, AL_L, 0);
+			foot_text(2, t, sizeof t); draw_text(x, y + 450, w, t, 34, false, AL_L, 60);
+			foot_text(5, t, sizeof t); draw_text(x + 130, y + 552, w - 130, t, 34, false, AL_R, 60);
+		}
+		draw_round(x, y + 486, w, 14, 7, 205, -1);
+		if (f > 0) draw_round(x, y + 486, MAXI(14, (int)(w * fz_clamp(f, 0, 1))), 14, 7, 0, -1);
+		snprintf(t, sizeof t, "%d%%", (int)(f * 100)); draw_text(x, y + 552, 130, t, 38, true, AL_L, 0);
+		y += 660;
+	}
+	int d = day_of(now), cw = (in - 60) / 3, secs = d == S.day ? S.day_secs : 0, days = d <= S.day + 1 ? S.streak : 0;
+	for (int i = 0; i < 3; i++) {
+		int x = m + i * (cw + 30);
+		const char *what = "read today";
+		if (i == 0) { if (secs < 6000) snprintf(t, sizeof t, "%d min", secs / 60); else snprintf(t, sizeof t, "%d h %02d", secs / 3600, secs / 60 % 60); }
+		else if (i == 1) { int p = d == S.day ? S.day_pages : 0; snprintf(t, sizeof t, "%d", p); what = p == 1 ? "page today" : "pages today"; }
+		else { snprintf(t, sizeof t, "%d day%s", days, days == 1 ? "" : "s"); what = "in a row"; }
+		draw_round(x, y, cw, 210, 30, 255, 0);
+		draw_text(x + 10, y + 102, cw - 20, t, 62, true, AL_C, 0);
+		draw_text(x + 10, y + 162, cw - 20, what, 32, false, AL_C, 70);
+	}
+	strftime(t, sizeof t, day_of(since) == d ? "Asleep since %H:%M" : "Asleep since %A %H:%M", localtime_r(&since, &tm));
+	draw_text(0, C.h - 120, C.w, t, 34, false, AL_C, 80);
+}
+static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0: powered off, so nothing that goes out of date
 {
 	int keep = rot; uint8_t *px = NULL; size_t n = 0; char p[600], *k = NULL;
 	const char *path = bk ? bk->path : nlib && cur_lib ? cur_lib->path : NULL;
@@ -948,7 +1025,9 @@ static void draw_sleep(const char *line)
 	draw_fill(0, 0, C.w, C.h, 255);
 	sleep_image_path(p, sizeof p, "key");
 	if (path && (k = file_read(p, NULL)) && !strcmp(k, path)) { sleep_image_path(p, sizeof p, "raw"); px = (uint8_t *)file_read(p, &n); }
-	if (px && n == PANEL_W * PANEL_H) memcpy(canvas, px, n);
+	bool dash = now && S.sleep_screen == 0;
+	if (dash) dashboard(px && n == PANEL_W * PANEL_H ? px : NULL, now, since);
+	else if (px && n == PANEL_W * PANEL_H) memcpy(canvas, px, n);
 	else if (cur_lib && path) {
 		draw_fill(120, 480, 120, 8, 0);
 		int l = draw_text_wrap(120, 600, C.w - 240, 5, cur_lib->title, 86, true, AL_L, 0, 104);
@@ -956,8 +1035,10 @@ static void draw_sleep(const char *line)
 	}
 	free(px); free(k);
 	int w = text_width(line, 32, true) + 80;
-	draw_round((C.w - w) / 2, C.h - 120, w, 76, 38, 255, 0);
-	draw_text(0, C.h - 71, C.w, line, 32, true, AL_C, 0);
+	if (!dash) {
+		draw_round((C.w - w) / 2, C.h - 120, w, 76, 38, 255, 0);
+		draw_text(0, C.h - 71, C.w, line, 32, true, AL_C, 0);
+	}
 	bool night = S.night; S.night = 0;
 	present(RF_FULL);
 	S.night = night;
@@ -966,7 +1047,7 @@ static void draw_sleep(const char *line)
 static void off2(int a)
 {
 	save_book(); settings_save(); lib_save();
-	draw_sleep("Powered off");
+	draw_sleep("Powered off", 0, 0);
 	plat_light(0, S.warmth);
 	usleep(900000);
 	plat_poweroff();
@@ -995,8 +1076,10 @@ static bool wait_wake(int ms)   // true if the reader wants the device back with
 static void do_sleep(const char *why)
 {
 	logmsg("sleep (%s), battery %d%%", why, plat_battery(NULL));
+	if (bk && scr == SC_READ) { int64_t dt = (now_ms() - page_since) / 1000; if (dt > 4) stat_add(dt < 240 ? (int)dt : (int)st.sec_per_page, 0); }
 	save_book(); settings_save();
-	draw_sleep("Sleeping");
+	const time_t since = time(NULL); int shown_day = day_of(since);
+	draw_sleep("Sleeping", since, since);
 	plat_light(0, S.warmth);
 	alarm(0);
 	usleep(900000);   // let the panel finish before the power goes
@@ -1004,10 +1087,22 @@ static void do_sleep(const char *why)
 	int naps = 0, refused = 0;
 	for (;;) {
 		if (S.poweroff_h && (left = S.poweroff_h * 3600L - (plat_clock() - t0)) <= 30) { plat_sleep_end(); off2(0); return; }
+		long wake = left;
+		if (S.sleep_screen == 0) {   // the dashboard shows the date: wake just after midnight to change it
+			time_t now = since + (plat_clock() - t0); struct tm tm;   // Linux's own clock may have stood still
+			if (day_of(now) != shown_day) {
+				shown_day = day_of(now);
+				plat_screen_on(); draw_sleep("Sleeping", now, since);
+				if (wait_wake(900)) break;
+			}
+			localtime_r(&now, &tm);
+			long night = 86400 - (tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec) + 5;
+			if (!wake || night < wake) wake = night;
+		}
 		bool ok = plat_suspend_prepare();
 		if (ok) {
 			if (wait_wake(2000)) break;   // the kernel needs this pause before the next step
-			ok = plat_suspend((int)left);
+			ok = plat_suspend((int)wake);
 		}
 		if (ok) naps++; else refused++;
 		if (wait_wake(ok ? 3000 : 15000)) break;   // otherwise awake for a reason we don't know: sleep again

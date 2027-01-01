@@ -236,6 +236,7 @@ bool plat_suspend(int wake_after)
 	if (!ok) put("/sys/power/state-extended", "0");
 	return ok;
 }
+void plat_screen_on(void) { put("/sys/power/state-extended", "0"); usleep(100000); }
 void plat_sleep_end(void)
 {
 	put("/sys/power/state-extended", "0");

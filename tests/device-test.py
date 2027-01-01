@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the real device code against a fake Libra 2.  usage: device-test.py BINARY WORKDIR BOOKDIR FONTDIR"""
-import os,struct,subprocess,sys,time,shutil
+import re,os,struct,subprocess,sys,time,shutil
 binp,wd,books,fonts=sys.argv[1:5]
 shutil.rmtree(wd,ignore_errors=True); r=wd+'/root'; app=wd+'/app'
 def w(p,s=''): os.makedirs(os.path.dirname(r+p),exist_ok=True); open(r+p,'w').write(s)
@@ -41,7 +41,7 @@ fb=open(r+'/dev/fb0','rb').read(1280*1680); dark=sum(1 for b in fb[::7] if b<100
 open(wd+'/fb.pgm','wb').write(b'P5\n1280 1680\n255\n'+fb)
 key(116); until(lambda:rd('/sys/power/state').endswith('mem'),'power button suspends'); 
 until(lambda:rd('/sys/power/state-extended').startswith('1') and 'ntx_io 241 0' in text(),'light off, subsystems flagged')
-until(lambda:'1800172' in rd('/sys/class/rtc/rtc0/wakealarm'),'power-off alarm set')
+until(lambda:any(1800000000<int(l)<=1800086410 for l in re.findall(r'18000\d{5}',rd('/sys/class/rtc/rtc0/wakealarm'))),'alarm set for midnight')
 key(116); until(lambda:'awake' in text() and rd('/sys/power/state-extended').endswith('0'),'power button wakes it'); time.sleep(1)
 k=n('sleep (cover)'); send(0,(1,59,1),(0,0,0)); until(lambda:n('sleep (cover)')>k,'cover sleeps'); a=n('awake'); time.sleep(4); send(0,(1,59,0),(0,0,0)); until(lambda:n('awake')>a,'cover wakes')
 time.sleep(1)
@@ -53,8 +53,10 @@ def chatter():
     while rpt: send(0,(1,59,2),(0,0,0)); time.sleep(.08)
 m=mem(); a=n('awake'); z=n('HW repeat 0 0'); send(0,(1,59,1),(0,0,0)); th=threading.Thread(target=chatter); th.start()
 until(lambda:mem()>=m+2,'sleeps, and goes back to sleep, while the cover switch repeats'); assert n('awake')==a and n('HW repeat 0 0')>z
-w('/sys/class/rtc/rtc0/since_epoch','1800003600\n')
-rpt=False; th.join(); send(0,(1,59,0),(0,0,0)); until(lambda:n('awake after 60 min')==1 and n('HW clock set')>=1,'an hour later: clock corrected'); assert text().rstrip().count('HW repeat 400 80')>=1
+
+k=n('FULL'); w('/sys/class/rtc/rtc0/since_epoch','1800090000\n'); until(lambda:n('FULL')>k and mem()>m+2,'next day: date redrawn, asleep again'); assert n('awake')==a
+w('/sys/class/rtc/rtc0/since_epoch','1800093600\n')
+rpt=False; th.join(); send(0,(1,59,0),(0,0,0)); until(lambda:n('awake after 1560 min')==1 and n('HW clock set')>=1,'an hour later: clock corrected'); assert text().rstrip().count('HW repeat 400 80')>=1
 # power pressed while the cover closes: must not turn the device off afterwards
 time.sleep(1); a=n('awake'); send(0,(1,116,1),(0,0,0)); send(0,(1,59,1),(0,0,0)); time.sleep(3.5); send(0,(1,116,0),(0,0,0))
 until(lambda:n('awake')>a,'power wakes it with the cover shut'); m=mem(); t=time.time()

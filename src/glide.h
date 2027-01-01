@@ -1,6 +1,6 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
-#define VERSION "1.1"
+#define VERSION "1.2"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -43,6 +43,7 @@ long plat_clock(void);                              // seconds, from the hardwar
 long plat_sleep_begin(void);                        // returns plat_clock()
 bool plat_suspend_prepare(void);                    // then wait 2 s, then plat_suspend()
 bool plat_suspend(int wake_after_s);                // false if the kernel refused
+void plat_screen_on(void);                          // asleep, but about to draw
 void plat_sleep_end(void);
 void plat_poweroff(void);
 const char *plat_books_root(void);
@@ -61,6 +62,8 @@ typedef struct {
 	int swap_buttons, tap[9], rotation, rtl;
 	int sleep_min, poweroff_h, sleep_cover, footer, foot[3];
 	int fit, crop, sort;
+	int sleep_screen;                                  // 0 dashboard, 1 cover
+	int day, day_secs, day_pages, streak;              // reading on the last day something was read
 } Settings;
 extern Settings S;
 void settings_load(void);
