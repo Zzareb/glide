@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"; mkdir -p out
 DEPS=${DEPS:-$PWD/deps}
-COMMON="src/main.c src/app.c src/draw.c src/book.c src/store.c src/input.c"
+COMMON="src/main.c src/app.c src/draw.c src/book.c src/store.c src/stats.c src/input.c"
 W="-std=gnu17 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers"
 case $1 in
 sim) gcc -O1 -g $W $SAN -I$DEPS/mupdf-host/include $COMMON src/plat_sim.c -o out/glide-sim $DEPS/mupdf-host/build/release/libmupdf.a $DEPS/mupdf-host/build/release/libmupdf-third.a $DEPS/la-host/libarchive/libarchive.a -lm ;;

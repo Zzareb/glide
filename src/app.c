@@ -9,8 +9,9 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS } Screen;
+typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS, SC_STATS, SC_READS, SC_BAT } Screen;
 static Screen scr = SC_LIB, settings_from, keys_from;
+static bool keys_wish;           // the keyboard is asking for a title for the to-read list
 
 static uint8_t *canvas, *panel, *shown;
 static int rot;                  // quarter turns
@@ -27,6 +28,7 @@ static View hist[16]; static int nhist;
 static char query[64], keybuf[64], lib_filter[64];
 static int list_page;
 
+static void bat_note(time_t t, char how);
 static void redraw(Refresh r) { dirty = true; if (r > want_mode) want_mode = r; }
 static float scrub = -1;   // 0..1 while the progress slider is dragged
 static bool same(View a, View b) { return a.ch == b.ch && a.pg == b.pg && a.sub == b.sub; }
@@ -203,10 +205,11 @@ static void save_book(void)
 	if (cur_lib) {
 		View n = cur;
 		cur_lib->progress = CLAMPI((int)(book_progress(bk, cur) * 100 + 0.5f), 0, 100);
-		if (!book_next(bk, &n)) { cur_lib->finished = true; cur_lib->progress = 100; } else cur_lib->finished = false;
+		if (!book_next(bk, &n)) cur_lib->progress = 100; else cur_lib->finished = false;   // jumping to the end does not finish a book, see finish_book
 		cur_lib->last_read = (long)time(NULL);
 		lib_save();
 	}
+	hist_save();
 	save_at = 0;
 }
 static void set_rotation(void)
@@ -237,8 +240,10 @@ static void go(View v, bool remember)
 	if (!save_at) save_at = now_ms() + 30000;
 	page_since = now_ms();
 }
+static void stat_dwell(void);
 static void close_book(int a)
 {
+	stat_dwell();
 	save_book();
 	book_close(bk); bk = NULL; state_free(&st);
 	if (guard_on) { guard_clear(); guard_on = false; }
@@ -274,17 +279,41 @@ static void open_checked(int i)
 }
 
 // Reading today, for the sleep screen.  Days are counted in local time.
-static int day_of(time_t t) { struct tm tm; localtime_r(&t, &tm); tm.tm_hour = 12; tm.tm_min = tm.tm_sec = 0; return (int)(timegm(&tm) / 86400); }
 static void stat_add(int secs, int pages)
 {
 	int d = day_of(time(NULL));
 	if (d != S.day) { S.streak = d == S.day + 1 ? S.streak + 1 : 1; S.day = d; S.day_secs = S.day_pages = 0; }
 	S.day_secs = MINI(S.day_secs + secs, 86400); S.day_pages += pages;
+	hist_add(cur_lib, d, secs, pages);
+}
+static void stat_dwell(void)   // time on a page that is left without turning it
+{
+	int64_t dt = (now_ms() - page_since) / 1000;
+	if (bk && scr == SC_READ && dt > 4) stat_add(dt < 240 ? (int)dt : (int)st.sec_per_page, 0);
+	page_since = now_ms();
+}
+// The first book on the to-read list that could be opened now.
+static LibBook *todo_next(void) { for (int i = 0; i < ntodo; i++) { LibBook *b = todo_book(i); if (b && b != cur_lib && !b->bad) return b; } return NULL; }
+static LibBook *next_book;
+static void open_next(int a) { close_book(0); for (int i = 0; i < nlib; i++) if (lib[i] == next_book) { open_checked(i); return; } }
+static void finish_book(void)   // read to the end
+{
+	if (!cur_lib) return;
+	int i = todo_find(cur_lib);
+	if (i >= 0) todo_remove(i);
+	cur_lib->finished = true; hist_finish(cur_lib, day_of(time(NULL)), true);
+}
+static void at_end(void)
+{
+	char t[300];
+	finish_book();
+	if ((next_book = todo_next())) { snprintf(t, sizeof t, "You have reached the end of this book. Next on your list: \xe2\x80\x9c%.120s\xe2\x80\x9d.", next_book->title); ask(t, "Open it", open_next, 0); }
+	else ask("You have reached the end of this book.", "Library", close_book, 0);
 }
 static void turn(int dir)
 {
 	View v = cur;
-	if (!(dir > 0 ? book_next(bk, &v) : book_prev(bk, &v))) { if (dir > 0) ask("You have reached the end of this book.", "Library", close_book, 0); return; }
+	if (!(dir > 0 ? book_next(bk, &v) : book_prev(bk, &v))) { if (dir > 0) at_end(); return; }
 	if (dir > 0) {   // learn the reader's pace, ignoring flicking through and breaks
 		float dt = (now_ms() - page_since) / 1000.f;
 		if (dt > 4 && dt < 240 && v.sub == 0) st.sec_per_page = st.sec_per_page * 0.85f + dt * 0.15f;
@@ -292,6 +321,8 @@ static void turn(int dir)
 	}
 	bool newch = v.ch != cur.ch;
 	go(v, false); turns_since_full++;
+	View n = cur;
+	if (dir > 0 && !book_next(bk, &n)) finish_book();
 	bool full = (S.full_every && turns_since_full >= S.full_every) || (S.full_chapter && newch && bk->reflow && turns_since_full >= 4);
 	redraw(full ? RF_FULL : S.refresh == 0 ? RF_FAST : S.refresh == 2 || !bk->reflow ? RF_CRISP : RF_TEXT);
 }
@@ -340,7 +371,7 @@ static void open_list(int s) { scr = s; list_page = 0; redraw(RF_UI); }
 static void open_settings(int a) { settings_from = scr; scr = SC_SETTINGS; redraw(RF_UI); }
 static void open_sub_settings(int a) { scr = SC_SETTINGS; settings_save(); redraw(RF_UI); }
 static void close_settings(int a) { scr = settings_from == SC_LIB ? SC_LIB : SC_READ; settings_save(); redraw(RF_UI); }
-static void open_keys(int a) { keys_from = scr == SC_LIB ? SC_LIB : SC_MENU; snprintf(keybuf, sizeof keybuf, "%s", keys_from == SC_LIB ? lib_filter : query); scr = SC_KEYS; redraw(RF_UI); }
+static void open_keys(int a) { keys_wish = false; keys_from = scr == SC_LIB ? SC_LIB : SC_MENU; snprintf(keybuf, sizeof keybuf, "%s", keys_from == SC_LIB ? lib_filter : query); scr = SC_KEYS; redraw(RF_UI); }
 
 static int list_count, list_per = 1;
 static void flip_list(int d)
@@ -404,9 +435,37 @@ static void draw_battery(int x, int base, int size)
 	draw_fill(x + 2, y + 2, w - 8, h - 4, 255); draw_fill(x + 4, y + 4, (w - 12) * b / 100, h - 8, b <= 15 ? 0 : 70);
 	if (chg) { draw_fill(x - 22, y + h / 2 - 1, 14, 3, 0); draw_fill(x - 16, y + h / 2 - 7, 3, 14, 0); }   // a plus sign: charging
 }
+// the to-read list, a tab of the library
+static void todo_open(int i) { LibBook *b = todo_book(i); if (!b) { ask("This book is not on your Kobo yet. When you copy a book with the same title onto it, you can open it here.", NULL, NULL, 0); return; } for (int k = 0; k < nlib; k++) if (lib[k] == b) { open_checked(k); return; } }
+static void todo_up2(int i) { todo_up(i); hist_save(); renumbered = true; redraw(RF_UI); }
+static void todo_drop(int i) { todo_remove(i); hist_save(); renumbered = true; redraw(RF_UI); }
+static void open_wish(int a) { keys_from = SC_LIB; keys_wish = true; keybuf[0] = 0; scr = SC_KEYS; redraw(RF_UI); }
+static void draw_todo(int top)
+{
+	const int rh = 142, bw = 420;
+	list_count = ntodo; list_per = MAXI(1, (C.h - top - 210) / rh);
+	pager(C.h - 50);
+	if (!ntodo) draw_text_wrap(120, C.h / 2 - 60, C.w - 240, 4, "Nothing here yet. Hold a book in the library and choose Add to To read, or add a title you don't have yet.", 40, false, AL_C, 60, 58);
+	for (int i = 0; i < list_per && list_page * list_per + i < ntodo; i++) {
+		int k = list_page * list_per + i, y = top + i * rh; char t[330]; LibBook *b = todo_book(k);
+		snprintf(t, sizeof t, "%d", k + 1); draw_text(52, y + 78, 70, t, 40, true, AL_L, 90);
+		draw_text(130, y + 62, C.w - 480, b ? b->title : todo[k].title, 40, true, AL_L, b ? 0 : 60);
+		const char *au = b ? b->author : todo[k].author;
+		if (b) snprintf(t, sizeof t, "%s%s%s", au, *au && b->progress ? "  \xc2\xb7  " : "", ""); else snprintf(t, sizeof t, "Not on your Kobo yet");
+		if (b && b->progress) snprintf(t + strlen(t), sizeof t - strlen(t), "%d%% read", b->progress);
+		draw_text(130, y + 110, C.w - 480, t, 30, false, AL_L, 70);
+		draw_fill(52, y + rh - 1, C.w - 104, 1, 190);
+		zone(0, y, C.w - 330, rh, todo_open, k);
+		if (k) icon_btn(IC_UP, C.w - 240, y + rh / 2, todo_up2, k);
+		icon_btn(IC_CLOSE, C.w - 100, y + rh / 2, todo_drop, k);
+	}
+	button((C.w - bw) / 2, C.h - 190, bw, 90, "Add a title", false, open_wish, 0);
+}
+static void open_stats(int a);
+static void open_bat(int a);
 static void draw_library(void)
 {
-	static const char *tab[] = { "Recent", "Title", "Author" };
+	static const char *tab[] = { "Recent", "Title", "Author", "To read" };
 	char t[64];
 	int m = 52, x = m;
 	draw_fill(0, 0, C.w, C.h, 255);
@@ -414,13 +473,14 @@ static void draw_library(void)
 	icon_btn(IC_GEAR, C.w - 80, 78, open_settings, 0);
 	icon_btn(IC_SUN, C.w - 200, 78, to_screen, SC_LIGHT);
 	icon_btn(IC_SEARCH, C.w - 320, 78, open_keys, 0);
+	icon_btn(IC_STATS, C.w - 440, 78, open_stats, 0);
 	time_t now = time(NULL); struct tm tm; strftime(t, sizeof t, "%H:%M", localtime_r(&now, &tm));
-	draw_battery(C.w - 410, 91, 30); draw_text(C.w - 720, 91, 150, t, 30, false, AL_R, 70);
+	draw_battery(C.w - 530, 91, 30); zone(C.w - 690, 30, 180, 100, open_bat, 0); draw_text(C.w - 840, 91, 150, t, 30, false, AL_R, 70);
 	if (lib_filter[0]) {
 		snprintf(t, sizeof t, "\xe2\x80\x9c%.40s\xe2\x80\x9d", lib_filter);
 		draw_text(m, 190, C.w - 300, t, 38, true, AL_L, 0);
 		icon_btn(IC_CLOSE, C.w - 80, 178, clear_filter, 0);
-	} else for (int i = 0; i < 3; i++) {
+	} else for (int i = 0; i < 4; i++) {
 		int w = text_width(tab[i], 38, true);
 		draw_text(x, 190, 0, tab[i], 38, S.sort == i, AL_L, S.sort == i ? 0 : 90);
 		if (S.sort == i) draw_fill(x, 207, w, 5, 0);
@@ -428,6 +488,7 @@ static void draw_library(void)
 		x += w + 64;
 	}
 	lib_view();
+	if (S.sort == 3 && !lib_filter[0]) { draw_todo(250); return; }
 	int cols = C.w > C.h ? 5 : 4, top = 250, cell = THUMB_H + 97, rows = MAXI(1, (C.h - top - 70) / cell), gx = (C.w - 2 * m - cols * THUMB_W) / (cols - 1);
 	list_count = view_n; list_per = cols * rows;
 	pager(C.h - 50);
@@ -446,7 +507,39 @@ static void draw_library(void)
 
 // hold a book for details
 static void info_done(int a) { scr = SC_LIB; lib_save(); redraw(RF_UI); }
-static void info_finish(int a) { info_book->finished = !info_book->finished; info_book->progress = info_book->finished ? 100 : 0; info_done(0); }
+static void info_finish(int a)
+{
+	LibBook *b = info_book; int i;
+	b->finished = !b->finished; b->progress = b->finished ? 100 : 0;
+	hist_finish(b, day_of(time(NULL)), b->finished);
+	if (b->finished && (i = todo_find(b)) >= 0) todo_remove(i);
+	hist_save(); info_done(0);
+}
+static void info_todo(int a)
+{
+	int i = todo_find(info_book);
+	if (i >= 0) todo_remove(i); else todo_add(info_book->path, info_book->title, info_book->author);
+	hist_save(); redraw(RF_UI);
+}
+static void duration(char *t, size_t n, int secs) { if (secs < 6000) snprintf(t, n, "%d min", secs / 60); else if (secs < 360000) snprintf(t, n, "%d h %02d", secs / 3600, secs / 60 % 60); else snprintf(t, n, "%d h", secs / 3600); }
+static void short_date(char *t, size_t n, int day)
+{
+	static const char *mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+	int y, m, d, ty, tm, td; day_split(day, &y, &m, &d); day_split(day_of(time(NULL)), &ty, &tm, &td);
+	if (y == ty) snprintf(t, n, "%d %s", d, mon[m]); else snprintf(t, n, "%d %s %d", d, mon[m], y);
+}
+// Time, pace, start and end of a book, as far as known.
+static void read_line(const BookStat *r, char *t, size_t n)
+{
+	char a[40], b[40]; int end = 0, k;
+	for (int i = nfins - 1; i >= 0 && !end; i--) if (fins[i].id == r->id) end = fins[i].day;
+	if (!r->secs && end) { short_date(b, sizeof b, end); snprintf(t, n, "Finished %s", b); return; }   // marked by hand
+	duration(a, sizeof a, r->secs); k = snprintf(t, n, "%s", a);
+	if (r->secs >= 600 && r->pages) k += snprintf(t + k, n - k, "  \xc2\xb7  %d pages an hour", (int)(r->pages * 3600LL / r->secs));
+	short_date(a, sizeof a, r->start);
+	if (!end) snprintf(t + k, n - k, "  \xc2\xb7  started %s", a);
+	else { short_date(b, sizeof b, end); if (r->start >= end) snprintf(t + k, n - k, "  \xc2\xb7  finished %s", b); else snprintf(t + k, n - k, "  \xc2\xb7  %s \xe2\x80\x93 %s", a, b); }
+}
 static void info_open(int a) { for (int i = 0; i < nlib; i++) if (lib[i] == info_book) { scr = SC_LIB; open_checked(i); return; } }
 static void info_delete2(int a)
 {
@@ -465,10 +558,13 @@ static void draw_info(void)
 	const char *e = strrchr(info_book->path, '.');
 	snprintf(t, sizeof t, "%s  \xc2\xb7  %.1f MB  \xc2\xb7  %d%% read", e ? e + 1 : "", info_book->size / 1e6, info_book->progress);
 	draw_text(x, 270 + n * 62 + 66, w, t, 32, false, AL_L, 60);
+	BookStat *r = read_find(info_book->path);
+	if (r) { read_line(r, t, sizeof t); draw_text(80, 638, C.w - 160, t, 32, false, AL_L, 60); }
 	int y = 680;
 	button(80, y, C.w - 160, 110, "Read", true, info_open, 0);
 	button(80, y + 140, C.w - 160, 110, info_book->finished ? "Mark as unread" : "Mark as finished", false, info_finish, 0);
 	button(80, y + 280, C.w - 160, 110, "Delete from Kobo", false, info_delete, 0);
+	button(80, y + 420, C.w - 160, 110, todo_find(info_book) >= 0 ? "Remove from To read" : "Add to To read", false, info_todo, 0);
 }
 
 // ---------------------------------------------------------------- the page
@@ -905,6 +1001,12 @@ static void key(int c)
 	if (c == '\b') { if (n) keybuf[n - 1] = 0; }
 	else if (c == '\n') {
 		while (n && keybuf[n - 1] == ' ') keybuf[--n] = 0;
+		if (keys_wish) {
+			bool word = true;   // the keyboard has no capitals
+			for (char *c = keybuf; *c; c++) { if (word && *c >= 'a' && *c <= 'z') *c -= 32; word = *c == ' ' || *c == '-'; }
+			if (n) { todo_add("", keybuf, ""); hist_save(); }
+			renumbered = true; list_page = MAXI(0, ntodo - 1) / MAXI(1, list_per); scr = SC_LIB; redraw(RF_UI); return;
+		}
 		if (keys_from == SC_LIB) { snprintf(lib_filter, sizeof lib_filter, "%s", keybuf); list_page = 0; scr = SC_LIB; redraw(RF_UI); return; }
 		if (!n) return;
 		if (!hits && !(hits = malloc(MAX_HITS * sizeof *hits))) return;
@@ -918,7 +1020,7 @@ static void keys_back(int a) { scr = keys_from; redraw(RF_UI); }
 static void draw_keys(void)
 {
 	static const char *rows[] = { "1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-" };
-	header(keys_from == SC_LIB ? "Search library" : "Search in book", keys_back);
+	header(keys_wish ? "Add a title" : keys_from == SC_LIB ? "Search library" : "Search in book", keys_back);
 	int kw = MINI(118, (C.w - 40) / 10), kh = 124, x0 = (C.w - 10 * kw) / 2, y = C.h - 5 * kh - 40;
 	draw_round(60, 210, C.w - 120, 110, 20, 255, 0);
 	int w = draw_text(90, 281, C.w - 200, keybuf, 46, false, AL_L, 0);
@@ -932,7 +1034,179 @@ static void draw_keys(void)
 	y += 4 * kh;
 	draw_round(x0 + 5, y + 6, 3 * kw - 10, kh - 12, 16, 255, 120); draw_text(x0, y + kh / 2 + 13, 3 * kw, "Delete", 36, false, AL_C, 0); zone(x0, y, 3 * kw, kh, key, '\b');
 	draw_round(x0 + 3 * kw + 5, y + 6, 4 * kw - 10, kh - 12, 16, 255, 120); draw_text(x0 + 3 * kw, y + kh / 2 + 13, 4 * kw, "Space", 36, false, AL_C, 0); zone(x0 + 3 * kw, y, 4 * kw, kh, key, ' ');
-	draw_round(x0 + 7 * kw + 5, y + 6, 3 * kw - 10, kh - 12, 16, 0, -1); draw_text(x0 + 7 * kw, y + kh / 2 + 13, 3 * kw, "Search", 36, true, AL_C, 255); zone(x0 + 7 * kw, y, 3 * kw, kh, key, '\n');
+	draw_round(x0 + 7 * kw + 5, y + 6, 3 * kw - 10, kh - 12, 16, 0, -1); draw_text(x0 + 7 * kw, y + kh / 2 + 13, 3 * kw, keys_wish ? "Add" : "Search", 36, true, AL_C, 255); zone(x0 + 7 * kw, y, 3 * kw, kh, key, '\n');
+}
+
+// ---------------------------------------------------------------- reading stats
+static int stat_year, stat_month;   // shown
+static void open_stats(int a) { int d; day_split(day_of(time(NULL)), &stat_year, &stat_month, &d); scr = SC_STATS; redraw(RF_TEXT); }
+static void back_to_stats(int a) { scr = SC_STATS; redraw(RF_TEXT); }
+static void open_reads(int a) { reads_sort(); list_page = 0; scr = SC_READS; redraw(RF_TEXT); }
+static void stats_back(int a) { scr = SC_LIB; list_page = 0; settings_save(); redraw(RF_TEXT); }
+static void stats_month(int dir)
+{
+	int y, m, d, k = stat_year * 12 + stat_month + dir; day_split(day_of(time(NULL)), &y, &m, &d);
+	if (k < hist_first_year() * 12 || k > y * 12 + m) return;
+	stat_year = k / 12; stat_month = k % 12; redraw(RF_UI);
+}
+static void stats_year(int dir)
+{
+	int y, m, d; day_split(day_of(time(NULL)), &y, &m, &d);
+	if (stat_year + dir < hist_first_year() || stat_year + dir > y) return;
+	stat_year += dir; if (stat_year == y && stat_month > m) stat_month = m;
+	redraw(RF_UI);
+}
+static void goal_step(int dir)
+{
+	static const int v[] = { 0, 5, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100 };
+	int i = 0;
+	while (i < LEN(v) - 1 && v[i] < S.goal) i++;
+	S.goal = v[CLAMPI(i + dir, 0, LEN(v) - 1)]; redraw(RF_UI);
+}
+static void draw_stats(void)
+{
+	static const char *mon[] = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+	char t[80]; int ty, tm, td, today = day_of(time(NULL)); day_split(today, &ty, &tm, &td);
+	Year yr = hist_year(stat_year);
+	bool wide = C.w > C.h; const int m = 60, lw = wide ? C.w / 2 - m - 40 : C.w - 2 * m;   // in landscape the calendar goes to the right
+	header("Reading", stats_back);
+	button(C.w - m - 260, 28, 260, 90, "Books", false, open_reads, 0);
+	button(C.w - m - 540, 28, 260, 90, "Battery", false, open_bat, 0);
+	int y = 225;
+	snprintf(t, sizeof t, "%d", stat_year); draw_text(m, y + 18, lw, t, 54, true, AL_C, 0);
+	if (stat_year > hist_first_year()) icon_btn(IC_LEFT, m + lw / 2 - 150, y, stats_year, -1);
+	if (stat_year < ty) icon_btn(IC_RIGHT, m + lw / 2 + 150, y, stats_year, 1);
+	int cw = (lw - 40) / 3; y += 60;
+	for (int i = 0; i < 3; i++) {
+		int x = m + i * (cw + 20); const char *what;
+		if (i == 0) { if (S.goal) snprintf(t, sizeof t, "%d of %d", yr.books, S.goal); else snprintf(t, sizeof t, "%d", yr.books); what = yr.books == 1 && !S.goal ? "book finished" : "books finished"; }
+		else if (i == 1) { duration(t, sizeof t, yr.secs); what = "reading"; }
+		else { snprintf(t, sizeof t, "%d", yr.pages); what = yr.pages == 1 ? "page" : "pages"; }
+		draw_round(x, y, cw, 170, 26, 255, 0);
+		draw_text(x + 8, y + 88, cw - 16, t, wide ? 44 : 56, true, AL_C, 0); draw_text(x + 8, y + 138, cw - 16, what, 30, false, AL_C, 70);
+	}
+	y += 235;
+	draw_text(m, y + 13, lw - 480, "Yearly goal", 36, false, AL_L, 0);
+	int gx = m + lw - 460;
+	if (S.goal) snprintf(t, sizeof t, "%d books", S.goal); else snprintf(t, sizeof t, "None");
+	icon_btn(IC_LEFT, gx + 40, y, goal_step, -1); draw_text(gx + 100, y + 13, 260, t, 36, true, AL_C, 0); icon_btn(IC_RIGHT, gx + 420, y, goal_step, 1);
+	y += 95;
+	int ch = wide ? C.h - y - 190 : 190, top = 0;
+	draw_text(m, y, lw, "Hours by month", 32, true, AL_L, 0); y += 50;
+	for (int i = 0; i < 12; i++) top = MAXI(top, yr.month[i]);
+	for (int i = 0; i < 12; i++) {
+		int bw = lw / 12, x = m + i * bw, h = top ? (int)((int64_t)yr.month[i] * ch / top) : 0; char l[2] = { mon[i][0], 0 };
+		if (yr.month[i]) {
+			h = MAXI(h, 4); draw_fill(x + bw / 6, y + 20 + ch - h, bw * 2 / 3, h, stat_year == ty && i == tm ? 0 : 110);
+			if (yr.month[i] >= 35640) snprintf(t, sizeof t, "%d", (yr.month[i] + 1800) / 3600); else snprintf(t, sizeof t, "%.1f", yr.month[i] / 3600.f);
+			draw_text(x, y + 10 + ch - h, bw, t, 26, false, AL_C, 60);
+		}
+		draw_text(x, y + 58 + ch, bw, l, 28, i == stat_month, AL_C, i == stat_month ? 0 : 80);
+	}
+	draw_fill(m, y + 20 + ch, lw, 2, 0);
+	// calendar
+	int x = m, w = lw;
+	if (wide) { x = C.w / 2 + 40; y = 225; } else y += ch + 130;
+	snprintf(t, sizeof t, "%s %d", mon[stat_month], stat_year); draw_text(x, y + 14, w, t, 38, true, AL_C, 0);
+	int k = stat_year * 12 + stat_month;
+	if (k > hist_first_year() * 12) icon_btn(IC_LEFT, x + 50, y, stats_month, -1);
+	if (k < ty * 12 + tm) icon_btn(IC_RIGHT, x + w - 50, y, stats_month, 1);
+	int first = day_make(stat_year, stat_month, 1), next = stat_month == 11 ? day_make(stat_year + 1, 0, 1) : day_make(stat_year, stat_month + 1, 1), lead = (first + 3) % 7, cx = w / 7;   // day 0 was a Thursday; weeks start on Monday
+	y += 75;
+	int cy = MINI(wide ? 130 : 92, (C.h - 95 - y - 20) / 6);
+	for (int i = 0; i < 7; i++) { char l[2] = { "MTWTFSS"[i], 0 }; draw_text(x + i * cx, y, cx, l, 26, false, AL_C, 90); }
+	y += 18;
+	for (int d = first; d < next; d++) {
+		int p = lead + d - first, px = x + p % 7 * cx, py = y + p / 7 * cy; DayStat *q = day_find(d); int min = q ? (q->secs + 30) / 60 : 0;
+		bool on = q && (q->secs || q->pages); int g = !on ? 255 : min < 15 ? 205 : min < 45 ? 120 : 0;
+		if (on || d == today) draw_round(px + 5, py + 4, cx - 10, cy - 8, 14, g, d == today ? 0 : -1);
+		snprintf(t, sizeof t, "%d", d - first + 1); draw_text(px, py + cy / 2 + 11, cx, t, 30, d == today, AL_C, g <= 120 ? 255 : d > today ? 170 : 0);
+	}
+	int run = today <= S.day + 1 ? S.streak : 0, best = hist_longest();
+	snprintf(t, sizeof t, "%d day%s in a row  \xc2\xb7  longest %d", run, run == 1 ? "" : "s", best);
+	draw_text(x, C.h - 40, w, t, 32, false, AL_C, 60);
+}
+static void draw_reads(void)
+{
+	const int rh = 150; char t[200];
+	header("Books read", back_to_stats);
+	list_count = nreads; list_per = MAXI(1, (C.h - 170 - 100) / rh);
+	pager(C.h - 50);
+	if (!nreads) draw_text_wrap(120, C.h / 2 - 40, C.w - 240, 3, "Nothing yet. Books appear here once you have read a few pages.", 40, false, AL_C, 60, 58);
+	for (int i = 0; i < list_per && list_page * list_per + i < nreads; i++) {
+		const BookStat *r = &reads[list_page * list_per + i]; int y = 165 + i * rh, done = 0;
+		for (int k = 0; k < nfins; k++) done |= fins[k].id == r->id;
+		if (done) draw_icon(IC_CHECK, C.w - 90, y + 50, 48, 0);
+		int w = draw_text(60, y + 62, C.w - 220, r->title ? r->title : "", 40, true, AL_L, 0);
+		if (r->author && r->author[0] && w < C.w - 420) draw_text(60 + w + 24, y + 62, C.w - 220 - w - 24, r->author, 30, false, AL_L, 80);
+		read_line(r, t, sizeof t); draw_text(60, y + 112, C.w - 220, t, 30, false, AL_L, 70);
+		draw_fill(60, y + rh - 1, C.w - 120, 1, 190);
+	}
+}
+
+// ---------------------------------------------------------------- battery
+static Screen bat_from; static int bat_span = 7;   // days shown
+static void open_bat(int a) { bat_from = scr == SC_STATS ? SC_STATS : SC_LIB; scr = SC_BAT; redraw(RF_TEXT); }
+static void bat_back(int a) { scr = bat_from; redraw(RF_TEXT); }
+static void bat_days(int n) { bat_span = n; redraw(RF_UI); }
+static void bat_fact(int *y, const char *name, const char *value)
+{
+	draw_text(60, *y, C.w - 520, name, 36, false, AL_L, 0); draw_text(C.w - 560, *y, 500, value, 36, true, AL_R, 0);
+	draw_fill(60, *y + 28, C.w - 120, 1, 190); *y += 82;
+}
+static void draw_bat(void)
+{
+	static const int span[] = { 1, 7, 30 }; static const char *name[] = { "1 day", "7 days", "30 days" };
+	char t[120]; bool chg = false; const long now = (long)time(NULL), from = now - bat_span * 86400L; int p = plat_battery(&chg);
+	header("Battery", bat_back);
+	if (p >= 0) snprintf(t, sizeof t, "%d%%%s", p, chg ? ", charging" : ""); else snprintf(t, sizeof t, "Level unknown");
+	draw_text(60, 250, 500, t, 62, true, AL_L, 0);
+	for (int i = 0; i < 3; i++) button(C.w - 60 - (3 - i) * 210, 190, 200, 84, name[i], bat_span == span[i], bat_days, span[i]);
+	const int x0 = 130, w = C.w - 60 - x0, y0 = 330, h = MINI(620, C.h - y0 - 590);
+	for (int i = 0; i <= 4; i++) {
+		int y = y0 + h * i / 4; draw_fill(x0, y, w, 1, i == 4 ? 0 : 190);
+		snprintf(t, sizeof t, "%d", 100 - 25 * i); draw_text(50, y + 9, 66, t, 26, false, AL_R, 80);
+	}
+	// use over the time shown; what it did between two points is known from the second
+	long tr = 0, ts = 0, nt = 0; int dr = 0, ds = 0, nd = 0;
+	for (int i = 1; i < nbat; i++) {
+		const BatPoint *a = &bat[i - 1], *b = &bat[i];
+		if (b->t <= from || b->t <= a->t) continue;
+		long d = b->t - a->t;
+		if (b->how == 'r') { tr += d; dr += a->pct - b->pct; }
+		if (b->how == 's') { ts += d; ds += a->pct - b->pct; if (d >= 4 * 3600) { nt = d; nd = a->pct - b->pct; } }
+		int xa = x0 + (int)(MAXI(0, a->t - from) * w / (now - from)), xb = x0 + (int)((b->t - from) * w / (now - from)), last = -1;
+		for (int x = xa; x <= MINI(xb, x0 + w - 1); x++) {
+			double at = from + (double)(x - x0) * (now - from) / w, f = CLAMPI((int)((at - a->t) * 1000 / d), 0, 1000) / 1000.0;
+			int y = y0 + h - (int)((a->pct + (b->pct - a->pct) * f) * h / 100), top = last < 0 ? y : MINI(y, last), bot = last < 0 ? y : MAXI(y, last);
+			if (b->how != 'x') draw_fill(x, y, 1, y0 + h - y, 225);
+			draw_fill(x, top - 3, 1, bot - top + 6, b->how == 'x' ? 170 : 0);
+			last = y;
+		}
+		if (b->how != 'x') draw_fill(xa, y0 + h + 12, MAXI(1, xb - xa), 22, b->how == 'r' ? 0 : b->how == 'c' ? 120 : 205);
+	}
+	for (int i = 0; i <= (bat_span == 1 ? 24 : bat_span); i++) {   // day or hour marks
+		struct tm tm; time_t u = now; localtime_r(&u, &tm); char l[24];
+		tm.tm_min = tm.tm_sec = 0; tm.tm_isdst = -1;
+		if (bat_span == 1) { tm.tm_hour -= i; u = mktime(&tm); if (tm.tm_hour % 6) continue; } else { tm.tm_hour = 0; tm.tm_mday -= i; u = mktime(&tm); if (bat_span == 30 && i % 7) continue; }
+		if ((long)u < from) continue;
+		strftime(l, sizeof l, bat_span == 1 ? "%H:%M" : bat_span == 7 ? "%a" : "%d %b", &tm);
+		int x = x0 + (int)(((long)u - from) * w / (now - from)); draw_fill(x, y0 + h + 36, 2, 12, 0); draw_text(MINI(x - 60, C.w - 130), y0 + h + 78, 120, l, 26, false, AL_C, 80);
+	}
+	int y = y0 + h + 132, x = x0;
+	static const char *key[] = { "In use", "Asleep", "Charging" }; static const int kg[] = { 0, 205, 120 };
+	for (int i = 0; i < 3; i++) { draw_fill(x, y - 20, 34, 22, kg[i]); draw_text(x + 48, y, 0, key[i], 28, false, AL_L, 60); x += 48 + text_width(key[i], 28, false) + 50; }
+	y += 88;
+	const char *wait = "Not enough data yet";
+	// The level comes in whole percents, so short times would give nonsense.
+	if (tr >= 3600 && dr >= 2) snprintf(t, sizeof t, "%.1f%% an hour", dr * 3600.0 / tr); else snprintf(t, sizeof t, "%s", wait);
+	bat_fact(&y, "While in use", t);
+	if (ts >= 12 * 3600) snprintf(t, sizeof t, "%.1f%% a day", MAXI(0, ds) * 86400.0 / ts); else snprintf(t, sizeof t, "%s", wait);
+	bat_fact(&y, "While asleep", t);
+	if (nt) snprintf(t, sizeof t, "%d%% in %ld h %02ld", MAXI(0, nd), nt / 3600, nt / 60 % 60); else snprintf(t, sizeof t, "%s", wait);
+	bat_fact(&y, "Last long sleep", t);
+	if (p >= 0 && tr + ts >= 86400 && dr + ds >= 5) { double left = p / ((dr + ds) * 86400.0 / (tr + ts)); if (left < 1.5) snprintf(t, sizeof t, "About a day"); else snprintf(t, sizeof t, "About %d days", (int)(left + 0.5)); } else snprintf(t, sizeof t, "%s", wait);
+	bat_fact(&y, "Left at this pace", t);
 }
 
 // ---------------------------------------------------------------- sleep
@@ -1008,12 +1282,16 @@ static void dashboard(const uint8_t *px, time_t now, time_t since)
 		int x = m + i * (cw + 30);
 		const char *what = "read today";
 		if (i == 0) { if (secs < 6000) snprintf(t, sizeof t, "%d min", secs / 60); else snprintf(t, sizeof t, "%d h %02d", secs / 3600, secs / 60 % 60); }
+		else if (i == 1 && S.goal) { int yy, mm, dd; day_split(d, &yy, &mm, &dd); snprintf(t, sizeof t, "%d of %d", hist_year(yy).books, S.goal); what = "books this year"; }
 		else if (i == 1) { int p = d == S.day ? S.day_pages : 0; snprintf(t, sizeof t, "%d", p); what = p == 1 ? "page today" : "pages today"; }
 		else { snprintf(t, sizeof t, "%d day%s", days, days == 1 ? "" : "s"); what = "in a row"; }
 		draw_round(x, y, cw, 210, 30, 255, 0);
 		draw_text(x + 10, y + 102, cw - 20, t, 62, true, AL_C, 0);
 		draw_text(x + 10, y + 162, cw - 20, what, 32, false, AL_C, 70);
 	}
+	LibBook *nx = NULL;
+	for (int i = 0; i < ntodo && !nx; i++) { LibBook *q = todo_book(i); if (q && q != b) nx = q; }
+	if (nx) { draw_text(m, y + 300, in, "Next to read", 30, false, AL_L, 80); draw_text(m, y + 350, in, nx->title, 40, true, AL_L, 0); }
 	strftime(t, sizeof t, day_of(since) == d ? "Asleep since %H:%M" : "Asleep since %A %H:%M", localtime_r(&since, &tm));
 	draw_text(0, C.h - 120, C.w, t, 34, false, AL_C, 80);
 }
@@ -1046,12 +1324,24 @@ static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0
 }
 static void off2(int a)
 {
-	save_book(); settings_save(); lib_save();
+	stat_dwell();
+	save_book(); settings_save(); lib_save(); hist_save(); bat_note(time(NULL), 0); bat_save();
 	draw_sleep("Powered off", 0, 0);
 	plat_light(0, S.warmth);
 	usleep(900000);
 	plat_poweroff();
 	running = false; exit_code = 88;
+}
+static void bat_note(time_t t, char how)   // 0: awake
+{
+	bool chg = false; int p = plat_battery(&chg);
+	bat_add(t, p, how ? how : chg ? 'c' : 'r');
+}
+static void bat_tick(void)   // called now and then while awake
+{
+	static bool was; bool chg = false; int p = plat_battery(&chg); time_t t = time(NULL);
+	if (!nbat || p != bat[nbat - 1].pct || chg != was || t - bat[nbat - 1].t > 1800) bat_add(t, p, was || chg ? 'c' : 'r');
+	was = chg;
 }
 static bool cover_shut;
 static int64_t nap_at;      // woken with the cover shut, perhaps in a bag: sleep again unless used
@@ -1076,8 +1366,9 @@ static bool wait_wake(int ms)   // true if the reader wants the device back with
 static void do_sleep(const char *why)
 {
 	logmsg("sleep (%s), battery %d%%", why, plat_battery(NULL));
-	if (bk && scr == SC_READ) { int64_t dt = (now_ms() - page_since) / 1000; if (dt > 4) stat_add(dt < 240 ? (int)dt : (int)st.sec_per_page, 0); }
-	save_book(); settings_save();
+	bat_note(time(NULL), 0); bat_save();
+	stat_dwell();
+	save_book(); settings_save(); hist_save();
 	const time_t since = time(NULL); int shown_day = day_of(since);
 	draw_sleep("Sleeping", since, since);
 	plat_light(0, S.warmth);
@@ -1086,7 +1377,7 @@ static void do_sleep(const char *why)
 	long t0 = plat_sleep_begin(), left = 0;
 	int naps = 0, refused = 0;
 	for (;;) {
-		if (S.poweroff_h && (left = S.poweroff_h * 3600L - (plat_clock() - t0)) <= 30) { plat_sleep_end(); off2(0); return; }
+		if (S.poweroff_h && (left = S.poweroff_h * 3600L - (plat_clock() - t0)) <= 30) { plat_sleep_end(); bat_note(time(NULL), 's'); off2(0); return; }
 		long wake = left;
 		if (S.sleep_screen == 0) {   // the dashboard shows the date: wake just after midnight to change it
 			time_t now = since + (plat_clock() - t0); struct tm tm;   // Linux's own clock may have stood still
@@ -1109,6 +1400,7 @@ static void do_sleep(const char *why)
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();
+	bat_note(time(NULL), 's');   // the clock has just been put right
 	logmsg("awake after %ld min, battery %d%%, suspended %d times, refused %d", slept / 60, plat_battery(NULL), naps, refused);
 	apply_light();
 	drop_gesture();
@@ -1136,6 +1428,9 @@ static void draw(void)
 	case SC_INFO: draw_info(); break;
 	case SC_FOOT: draw_foot_screen(); break;
 	case SC_TAPS: draw_taps(); break;
+	case SC_STATS: draw_stats(); break;
+	case SC_READS: draw_reads(); break;
+	case SC_BAT: draw_bat(); break;
 	}
 	if (dlg.on) draw_dialog();
 	renumbered = false; drawn_scr = scr; drawn_dlg = dlg.on; drawn_rot = rot;
@@ -1189,7 +1484,8 @@ static void page_button(int dir)
 {
 	if (dlg.on) return;
 	if (scr == SC_READ || scr == SC_MENU || scr == SC_SHEET || (scr == SC_LIGHT && bk)) turn(dir);
-	else if (scr == SC_LIB || scr == SC_TOC || scr == SC_MARKS || scr == SC_RESULTS) flip_list(dir);
+	else if (scr == SC_LIB || scr == SC_TOC || scr == SC_MARKS || scr == SC_RESULTS || scr == SC_READS) flip_list(dir);
+	else if (scr == SC_STATS) stats_month(dir);
 }
 static void tap_page(int x, int y)
 {
@@ -1294,6 +1590,7 @@ static void handle(Event *e)
 static int64_t tick_at;
 static void tick(void)   // every 20 seconds while awake
 {
+	bat_tick();
 	static int was = -1;
 	bool chg; plat_battery(&chg);
 	if (S.auto_light && scr != SC_LIGHT) apply_light();
@@ -1311,7 +1608,7 @@ int app_run(void)
 	draw_fill(0, 0, C.w, C.h, 255);
 	draw_text(0, C.h / 2, C.w, "Glide", 96, true, AL_C, 0);
 	present(RF_FULL);
-	fonts_scan(); lib_scan(); sort_lib();
+	fonts_scan(); lib_scan(); sort_lib(); hist_load(); bat_note(time(NULL), 'x');
 	last_input = now_ms(); redraw(RF_TEXT);
 	bool busy = true;
 	while (running) {
@@ -1347,7 +1644,7 @@ int app_run(void)
 		if (busy && !dirty) busy = idle_step();
 	}
 	if (exit_code != 88) {
-		save_book(); settings_save();
+		stat_dwell(); save_book(); settings_save(); hist_save(); bat_note(time(NULL), 0); bat_save();
 		bool night = S.night; S.night = 0;
 		draw_fill(0, 0, C.w, C.h, 255);
 		draw_text(0, C.h / 2, C.w, "Returning to Kobo\xe2\x80\xa6", 48, true, AL_C, 0);

@@ -1,6 +1,7 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
-#define VERSION "1.2"
+#include <time.h>
+#define VERSION "1.3"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,6 +63,7 @@ typedef struct {
 	int swap_buttons, tap[9], rotation, rtl;
 	int sleep_min, poweroff_h, sleep_cover, footer, foot[3];
 	int fit, crop, sort;
+	int goal;                                          // books a year, 0 = none
 	int sleep_screen;                                  // 0 dashboard, 1 cover
 	int day, day_secs, day_pages, streak;              // reading on the last day something was read
 } Settings;
@@ -110,6 +112,41 @@ char *file_read(const char *path, size_t *n);
 void guard_set(const char *path);    // crash guard: remember the book being processed
 void guard_clear(void);
 
+// ---------------------------------------------------------------- reading history and to-read list
+typedef struct { int day, secs, pages; } DayStat;        // day: local days since 1970
+typedef struct { uint64_t id; int secs, pages, start, last; char *title, *author; } BookStat;
+typedef struct { int day; uint64_t id; } FinStat;
+typedef struct { char *path, *title, *author; } ToRead;   // path "" = a title typed in
+typedef struct { int books, secs, pages, month[12]; } Year;
+extern DayStat *days; extern int ndays;
+extern BookStat *reads; extern int nreads;
+extern FinStat *fins; extern int nfins;
+extern ToRead *todo; extern int ntodo;
+int day_of(time_t t);
+void day_split(int day, int *y, int *m, int *d);          // m = 0..11
+int day_make(int y, int m, int d);
+DayStat *day_find(int day);
+BookStat *read_find(const char *path);
+void reads_sort(void);
+void hist_load(void);
+void hist_save(void);                                     // writes only what changed
+void hist_add(const LibBook *b, int day, int secs, int pages);
+void hist_finish(const LibBook *b, int day, bool on);
+int hist_finished(const char *path);                      // day, or 0
+int hist_longest(void);
+Year hist_year(int y);
+int hist_first_year(void);
+// Battery level over time.  `how` says what the Kobo did since the point before: r in use, s asleep, c charging, x not in Glide.
+typedef struct { long t; int pct; char how; } BatPoint;
+extern BatPoint *bat; extern int nbat;
+void bat_add(time_t t, int pct, char how);
+void bat_save(void);
+LibBook *todo_book(int i);
+int todo_find(const LibBook *b);
+bool todo_add(const char *path, const char *title, const char *author);
+void todo_remove(int i);
+void todo_up(int i);
+
 // ---------------------------------------------------------------- book
 typedef struct { int ch, pg, sub; } View;
 typedef struct { char *title; char *uri; int level; fz_location loc; } TocItem;
@@ -156,7 +193,7 @@ void fonts_install(void);
 typedef struct { int w, h; uint8_t *px; } Canvas;
 extern Canvas C;                                // logical (rotated) screen
 typedef enum { IC_BACK, IC_SEARCH, IC_MARK, IC_MARKED, IC_LIST, IC_TEXT, IC_SUN, IC_GEAR,
-	IC_LEFT, IC_RIGHT, IC_CLOSE, IC_MOON, IC_POWER, IC_MINUS, IC_PLUS, IC_RETURN, IC_BOLT, IC_CHECK } Icon;
+	IC_LEFT, IC_RIGHT, IC_CLOSE, IC_MOON, IC_POWER, IC_MINUS, IC_PLUS, IC_RETURN, IC_BOLT, IC_CHECK, IC_STATS, IC_UP } Icon;
 void draw_init(void);
 void draw_target(uint8_t *px, int w, int h);
 void draw_fill(int x, int y, int w, int h, int g);

@@ -28,4 +28,19 @@ python3 -c "open('$D/books/b.txt','w').write('\n\n'.join(f'Long {i} lorem ipsum 
 (echo "$O"; echo next; echo 'wait 2500'; echo quit) | run; n2=$(grep -h '^pages=' $D/app/data/books/* | cut -d' ' -f3); ok "a replaced file is counted again ($n1 -> $n2 pages)" '[ "$n2" -gt "$((n1 * 5))" ]'
 fresh rot; mkdir -p $D/app/data; echo rotation=5 >$D/app/data/settings.txt
 (echo "$O"; printf '%s\n' 'tap 632 840' 'wait 1000' 'tap 1064 75' 'wait 1000' 'tap 632 1230' 'wait 500' "shot $D/keys.png" 'tap 1150 1600' 'wait 6000' "shot $D/res.png" next next next next 'wait 1500' 'gyro 1' 'wait 30' 'tap 700 500' 'wait 6000' "shot $D/res2.png" 'tap 700 500' 'wait 2000' "shot $D/hit.png" quit) | run; ok "rotating the search results ($(pos))" 'pos | awk "{exit !(\$2 <= 1)}" && grep -q "gyro 1.*refresh FULL" $D/log || grep -A1 "gyro 1\|wait 30" $D/log | grep -q FULL'
+fresh fin; python3 - "$D/books" <<'P'
+import sys,os
+open(sys.argv[1]+'/b.txt','w').write('\n\n'.join(f'Line {i} lorem ipsum dolor sit amet.' for i in range(40)))
+os.remove(sys.argv[1]+'/a.epub')
+P
+(printf '%s\n' 'wait 2500' 'hold 180 400' 'wait 800' 'tap 632 1155' 'wait 300' "shot $D/info.png" 'tap 80 75' 'wait 500') >$D/add.txt
+(cat $D/add.txt; echo quit) | run; ok "a book goes on the to-read list" 'grep -q "b.txt" $D/app/data/to-read.txt'
+(echo "$O"; for i in 1 2 3 4 5 6; do echo next; echo 'wait 6000'; done; echo quit) | run
+ok "reading to the end counts the book once and takes it off the list" '[ $(grep -c ^finished $D/app/data/history.txt) = 1 ] && [ ! -s $D/app/data/to-read.txt ] && grep -q "^day" $D/app/data/history.txt && grep -q "^book.*	b	" $D/app/data/history.txt'
+printf '%s\n' 'wait 2500' 'hold 180 400' 'wait 800' 'tap 632 875' 'wait 800' quit | run; ok "marking it as unread takes it back" '! grep -q ^finished $D/app/data/history.txt'
+fresh wish; printf '%s\n' 'wait 2500' 'tap 640 180' 'wait 500' 'tap 632 1535' 'wait 500' 'tap 69 1206' 'tap 1100 1578' 'wait 600' "shot $D/wish.png" quit | run; ok "a title can be typed into the to-read list" '[ -s $D/app/data/to-read.txt ]'
+fresh junk; mkdir -p $D/app/data; head -c 3000 /dev/urandom >$D/app/data/history.txt; printf 'day 99999999 5 5\nday 20000 -4 99999999\nfinished x\nbook zz\nbook 1 2 3 4 5\tT\nday 20001 60 1\n' >>$D/app/data/history.txt
+head -c 3000 /dev/urandom >$D/app/data/battery.txt; printf '\n1700000000 400 r\n99999999999 5 r\n1900000000 50 s\n1800000000 50 q\n1780000000 50 r\n' >>$D/app/data/battery.txt; head -c 3000 /dev/urandom >$D/app/data/to-read.txt
+printf '%s\n' 'wait 2500' 'tap 824 78' 'wait 900' next back 'tap 1074 73' 'wait 500' 'tap 80 75' 'wait 500' 'tap 794 73' 'wait 900' 'tap 1100 230' 'wait 500' 'tap 80 75' 'wait 500' 'tap 80 75' 'wait 500' 'tap 640 180' 'wait 900' quit | run; ok "damaged history, battery and to-read files do no harm" 'grep -q "^day 20001 60 1" $D/app/data/history.txt'
+fresh bat; printf '%s\n' 'wait 2500' power 'wait 9000' power 'wait 1000' quit | run; ok "battery level is noted around sleep" 'grep -q " 76 s" $D/app/data/battery.txt && grep -q " 76 r" $D/app/data/battery.txt'
 [ $fails = 0 ] && echo "ALL PASSED"; exit $fails

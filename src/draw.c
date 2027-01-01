@@ -232,6 +232,8 @@ void draw_icon(Icon ic, int cx, int cy, int size, int g)
 	case IC_RETURN: M(9, 5); L(4, 10); L(9, 15); M(4, 10); L(14, 10); arc(p, X + 14 * k, Y + 15 * k, 5 * k, -PI / 2, PI / 2, false); L(10, 20); break;
 	case IC_BOLT: M(13, 3); L(6, 13); L(12, 13); L(11, 21); L(18, 11); L(12, 11); fz_closepath(ctx, p); fill = g; break;
 	case IC_CHECK: M(5, 12.5f); L(10, 17.5f); L(19, 7); break;
+	case IC_STATS: M(4, 20); L(20, 20); M(7, 16); L(7, 12); M(12, 16); L(12, 5); M(17, 16); L(17, 9); break;
+	case IC_UP: M(5, 15); L(12, 8); L(19, 15); break;
 	default: break;
 	}
 	path_paint(p, fill, g, MAXI(3, size / 13));

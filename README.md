@@ -45,6 +45,9 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 - **Brightness:** slide a finger up or down along the left edge.
 - **Book details, delete:** hold a cover in the library.
 - **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > Sleep screen changes it to the book cover.
+- **Reading stats:** the bars icon in the library. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
+- **To-read list:** the To read tab in the library. Hold a cover to add a book, or type a title you don't have yet.
+- **Battery graph:** tap the battery in the library.
 - **Tap areas:** Settings > Tap areas. Nine areas; tap one to change what it does.
 - **Footer:** Settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
 - **Light:** brightness and warmth by hand, or Auto light, which follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before the bedtime you choose. The Libra 2 has no light sensor.
