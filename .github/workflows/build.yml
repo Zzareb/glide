@@ -65,4 +65,11 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" KoboRoot.tgz KoboRoot.tgz.sha256 --title "Glide ${GITHUB_REF_NAME#v}" --notes-file RELEASE.md
+        run: |   # the release may already exist, if the tag was made on GitHub's release page
+          title="Glide ${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file RELEASE.md
+            gh release upload "$GITHUB_REF_NAME" KoboRoot.tgz KoboRoot.tgz.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" KoboRoot.tgz KoboRoot.tgz.sha256 --title "$title" --notes-file RELEASE.md
+          fi

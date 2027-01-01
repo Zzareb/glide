@@ -77,7 +77,7 @@ Simulator and tests (also needs qemu-user-static, busybox-static and root):
     SAN="-fsanitize=address,undefined" ./build.sh sim && mv out/glide-sim out/glide-asan
     ./build.sh fake && tests/run-all.sh /tmp/glide-test
 
-GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.2`.
+GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.2`, or create a release with that tag on GitHub. The file is added when the build has passed.
 
 The tests use a simulator and an imitation of the Libra 2's hardware. They cannot judge how the real screen looks or how long the battery lasts.
 
