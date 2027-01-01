@@ -800,7 +800,7 @@ static void draw_taps(void)
 static void draw_settings(void)
 {
 	header("Settings", close_settings);
-	int rh = C.h > C.w ? 112 : 88, y = draw_rows(r_set, LEN(r_set), 165, rh) + 30, w = (C.w - 120 - 60) / 3;
+	int rh = C.h > C.w ? 112 : 82, y = draw_rows(r_set, LEN(r_set), 165, rh) + 30, w = (C.w - 120 - 60) / 3;
 	button(60, y, w, 100, "Sleep", false, sleep_now, 0);
 	button(90 + w, y, w, 100, "Power off", false, power_off, 0);
 	button(120 + 2 * w, y, w, 100, "Exit to Kobo", true, leave, 0);

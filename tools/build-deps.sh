@@ -26,12 +26,12 @@ LA="-DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENAB
 X="-DFZ_ENABLE_JS=0 -DFZ_ENABLE_BARCODE=0 -DFZ_ENABLE_OCR_OUTPUT=0 -DFZ_ENABLE_ODT_OUTPUT=0 -DFZ_ENABLE_DOCX_OUTPUT=0 -DTOFU_CJK_EXT -DTOFU_HISTORIC -DFZ_ENABLE_ICC=0 -DHAVE_LIBARCHIVE -I$D/src/libarchive/libarchive"
 COM="build=release HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no USE_LIBARCHIVE=no barcode=no tesseract=no"
 if [ "$WHAT" != arm ]; then
-  cmake -S src/libarchive -B la-host $LA >/dev/null; make -C la-host -j2 archive_static >/dev/null
+  cmake -S src/libarchive -B la-host $LA >/dev/null; make -C la-host -j"$(nproc)" archive_static >/dev/null
   [ -d mupdf-host ] || cp -r src/mupdf mupdf-host
-  make -C mupdf-host -j2 $COM XCFLAGS="$X" libs >host.log 2>&1
+  make -C mupdf-host -j"$(nproc)" $COM XCFLAGS="$X" libs >host.log 2>&1
 fi
 if [ "$WHAT" != host ]; then
-  cmake -S src/libarchive -B la-arm $LA -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_C_COMPILER="$D/zcc" -DCMAKE_AR="$D/zar" -DCMAKE_RANLIB="$D/zranlib" >/dev/null; make -C la-arm -j2 archive_static >/dev/null
-  make -C src/mupdf -j2 OS=kobo HAVE_OBJCOPY=no CC="$D/zcc" CXX="$D/zcxx" LD="$D/zcc" AR="$D/zar" RANLIB="$D/zranlib" $COM XCFLAGS="$X" libs >arm.log 2>&1
+  cmake -S src/libarchive -B la-arm $LA -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_C_COMPILER="$D/zcc" -DCMAKE_AR="$D/zar" -DCMAKE_RANLIB="$D/zranlib" >/dev/null; make -C la-arm -j"$(nproc)" archive_static >/dev/null
+  make -C src/mupdf -j"$(nproc)" OS=kobo HAVE_OBJCOPY=no CC="$D/zcc" CXX="$D/zcxx" LD="$D/zcc" AR="$D/zar" RANLIB="$D/zranlib" $COM XCFLAGS="$X" libs >arm.log 2>&1
 fi
 echo "done: $D"

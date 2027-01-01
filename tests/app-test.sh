@@ -15,7 +15,9 @@ ok "a confirmed Delete still deletes" '[ ! -e $D/books/a.epub ]'
 fresh ref; (echo "$O"; for i in 1 2 3 4 5 6; do echo next; echo 'wait 1500'; done; echo quit) | run; P6=$(pos); ok "six page turns ($P6)" '[ -n "$P6" ]'
 fresh fast; (echo "$O"; for i in 1 2 3 4 5 6; do echo 'tap 1150 900'; echo 'wait 60'; done; echo 'wait 1500'; echo quit) | run; ok "six very fast taps land on the same page, no link followed" '[ "$(pos)" = "$P6" ] && ! grep -q OVERLAP $D/log'
 fresh slide; (echo "$O"; for i in 1 2 3 4 5 6; do echo next; echo 'wait 1500'; done; printf '%s\n' next 'wait 20' back 'wait 1500' next 'tap 632 840' 'down 600 1400' 'wait 1500' 'up 600 1400' 'wait 1500' 'tap 632 600' 'wait 900' back 'wait 1500' quit) | run; ok "pressing before the menu appears does not move the slider" '[ "$(pos)" = "$P6" ]'
-fresh rep; (echo "$O"; echo next; for i in $(seq 20); do echo repeat; echo 'wait 30'; done; echo 'wait 1500'; echo quit) | run; ok "holding the button turns no unseen pages" '! grep -q OVERLAP $D/log && [ "$(grep -c "refresh TEXT" $D/log)" -le 4 ] && [ "$(pos | cut -c1)" = 3 ]'
+fresh rep; (echo "$O"; echo next; for i in $(seq 20); do echo repeat; echo 'wait 30'; done; echo 'wait 1500'; echo quit) | run
+N=$(grep "refresh TEXT\|refresh FULL\|refresh CRISP" $D/log | grep -c "'next'\|'repeat'\|'wait 30'\|'wait 1500'"); PR=$(pos); ok "holding the button draws pages one by one ($N)" '! grep -q OVERLAP $D/log && [ $N -ge 1 ] && [ $N -le 5 ]'
+fresh rep2; (echo "$O"; for i in $(seq $N); do echo next; echo 'wait 1500'; done; echo quit) | run; ok "and turns no unseen pages" '[ "$(pos)" = "$PR" ]'
 fresh repl; python3 - "$D/books" <<'P'
 import sys,os
 open(sys.argv[1]+'/b.txt','w').write('\n\n'.join(f'Short {i} lorem ipsum dolor sit amet.' for i in range(60)))

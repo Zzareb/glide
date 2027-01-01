@@ -2,16 +2,40 @@
 
 A small, fast reader for the **Kobo Libra 2**. It runs alongside Kobo's own software, which stays untouched: you start Glide from a menu, and leaving Glide brings Kobo's software back.
 
+![The library, a page, the menus and settings](screenshots/glide.png)
+
+**[Download the latest version](https://github.com/Zzareb/glide/releases/latest)**: `KoboRoot.tgz`
+
+## Before you start
+
+- It is for the **Kobo Libra 2 only**. On any other model it refuses to start.
+- It needs **Kobo software version 4** (More > Settings > Device information). NickelMenu, which adds the menu entry, does not support version 5.
+- It is a young project, provided without warranty. Keep a copy of your books on a computer.
+
 ## Install
 
-1. Connect the Kobo to a computer and open its `KOBOeReader` drive.
-2. Copy `KoboRoot.tgz` into the drive's `.kobo` folder. It is hidden: on a Mac press Cmd+Shift+. in Finder; on Windows choose View > Show > Hidden items. Copy only this one file.
-3. Eject the drive and unplug. The Kobo shows its update screen and restarts.
-4. Tap the **NickelMenu** tab (bottom right on the home screen), then **Glide**.
+1. Download `KoboRoot.tgz`. Do not unpack it. If your browser unpacked or renamed it, download it again with another browser: the name must be exactly `KoboRoot.tgz`.
+2. Connect the Kobo to a computer, tap **Connect** on its screen, and open the `KOBOeReader` drive.
+3. Copy the file into the drive's `.kobo` folder, and nothing else. The folder is hidden:
+   - Mac: press Cmd+Shift+. in Finder.
+   - Windows: View > Show > Hidden items.
+   - Linux: Ctrl+H in most file managers.
+4. Eject the drive and unplug. The Kobo shows its update screen and restarts.
+5. Tap the **NickelMenu** tab (bottom right on the home screen), then **Glide**. The first start takes longer, while it reads your books.
 
-The file also contains NickelMenu 0.6.0 by Patrick Gaskin, unmodified, which adds that tab. It needs Kobo software version 4 (More > Settings > Device information). Version 5 is not supported by NickelMenu.
+The file also contains NickelMenu 0.6.0 by Patrick Gaskin, unmodified.
 
-To update Glide, do the same with the new file. Settings and reading positions are kept.
+## Update
+
+Leave Glide (Settings > Exit to Kobo), then install the new `KoboRoot.tgz` in the same way. Settings, reading positions and bookmarks are kept. To go back to an older version, install that one's file.
+
+If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.tgz` again, provided the version still starts with 4.
+
+## Remove
+
+1. Settings > Exit to Kobo, and connect the Kobo to a computer.
+2. Delete the folder `.adds/glide` and the file `.adds/nm/glide` on the drive. Reading positions and bookmarks made in Glide go with them; your books stay.
+3. To remove NickelMenu too, create an empty file named `uninstall` in `.adds/nm`, eject, and restart the Kobo.
 
 ## Use
 
@@ -20,7 +44,7 @@ To update Glide, do the same with the new file. Settings and reading positions a
 - **Bookmark:** tap the top right corner.
 - **Brightness:** slide a finger up or down along the left edge.
 - **Book details, delete:** hold a cover in the library.
-- **Sleep:** the power button or the cover.
+- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > Sleep screen changes it to the book cover.
 - **Tap areas:** Settings > Tap areas. Nine areas; tap one to change what it does.
 - **Footer:** Settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
 - **Light:** brightness and warmth by hand, or Auto light, which follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before the bedtime you choose. The Libra 2 has no light sensor.
@@ -34,18 +58,28 @@ Copy-protected books, including those bought in the Kobo store, open only in Kob
 
 ## If something goes wrong
 
-- Glide hangs: hold the power button until the Kobo turns off, then turn it on. It always starts with Kobo's own software.
-- The log is `.adds/glide/data/log.txt` on the drive. It contains file names of your books.
-
-## Remove
-
-Exit to Kobo, connect to a computer, and delete `.adds/glide` and `.adds/nm/glide`. To remove NickelMenu too, create an empty file named `uninstall` in `.adds/nm` and restart.
+- **Glide hangs:** hold the power button until the Kobo turns off, then turn it on. It always starts with Kobo's own software. If Glide keeps failing, it returns there by itself.
+- **No NickelMenu tab:** check that the Kobo software version starts with 4, and that the file was named exactly `KoboRoot.tgz`.
+- **Glide does not start:** the reason is in the log.
+- **The battery drains while asleep:** the log says how often the Kobo really went to sleep ("suspended ... times").
+- **Reporting a problem:** open an [issue](https://github.com/Zzareb/glide/issues) and describe what you did. The log is `.adds/glide/data/log.txt` on the drive. It contains the file names of your books, so look through it before posting it.
 
 ## Build
 
-    tools/build-deps.sh deps arm && ./build.sh kobo && ./package.sh
+On Linux, with git, make, cmake, gcc, g++ and python3 (with venv):
 
-`./build.sh sim` builds a desktop simulator driven by a script (see `src/plat_sim.c`); tests are in `tests/`.
+    tools/build-deps.sh deps arm          # fetches and builds the libraries, once
+    ./build.sh kobo && ./package.sh       # makes out/KoboRoot.tgz
+
+Simulator and tests (also needs qemu-user-static, busybox-static and root):
+
+    tools/build-deps.sh deps both
+    SAN="-fsanitize=address,undefined" ./build.sh sim && mv out/glide-sim out/glide-asan
+    ./build.sh fake && tests/run-all.sh /tmp/glide-test
+
+GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.2`.
+
+The tests use a simulator and an imitation of the Libra 2's hardware. They cannot judge how the real screen looks or how long the battery lasts.
 
 ## Licence
 
