@@ -1,0 +1,32 @@
+diff --git a/source/html/html-parse.c b/source/html/html-parse.c
+index 5bedf4b..3cb7e8c 100644
+--- a/source/html/html-parse.c
++++ b/source/html/html-parse.c
+@@ -30,6 +30,9 @@
+ 
+ enum { T, R, B, L };
+ 
++/* Glide: language from the book's metadata, for pages that do not declare one. */
++int glide_default_lang = 0;
++
+ static const char *html_default_css =
+ "@page{margin:3em 2em}"
+ "a:link{color:blue;text-decoration:underline}"
+@@ -2140,7 +2143,7 @@ xml_to_boxes(fz_context *ctx,
+ 	g.list_counter = 1;
+ 	g.section_depth = 0;
+ 	g.markup_dir = FZ_BIDI_LTR;
+-	g.markup_lang = FZ_LANG_UNSET;
++	g.markup_lang = glide_default_lang;
+ 	g.href = NULL;
+ 	g.styles = NULL;
+ 	g.publisher_css = publisher_css;
+@@ -2215,7 +2218,7 @@ xml_to_boxes(fz_context *ctx,
+ 		g.pool = tree->pool;
+ 		if (style.direction != FZ_BIDI_UNSET)
+ 			g.markup_dir = style.direction;
+-		g.markup_lang = FZ_LANG_UNSET;
++		g.markup_lang = glide_default_lang;
+ 
+ 		// Create root node
+ 		tree->root = new_box(ctx, &g, NULL, BOX_BLOCK, &style);

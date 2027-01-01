@@ -1,0 +1,1 @@
+menu_item :main :Glide :cmd_spawn :quiet:exec /bin/sh /mnt/onboard/.adds/glide/start.sh

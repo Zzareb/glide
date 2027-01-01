@@ -1,0 +1,29 @@
+#!/bin/bash
+# Regression checks in the simulator, one per bug found.  usage: app-test.sh SIM_BINARY WORKDIR EPUB FONTDIR
+B=$(realpath "$1"); W=$2; EP=$3; F=$(realpath "$4"); fails=0; rm -rf "$W"; mkdir -p "$W"
+fresh() { D=$W/$1; mkdir -p "$D/books" "$D/app"; ln -s "$F" "$D/app/fonts"; cp "$EP" "$D/books/a.epub"; }
+run() { GLIDE_TRACE=1 GLIDE_BOOKS=$D/books GLIDE_SCRIPT=/dev/stdin timeout 50 "$B" "$D/app" >"$D/log" 2>&1; echo $? >"$D/rc"; }
+ok() { RC=$(cat "$D/rc"); if [ $RC = 0 ] && ! grep -q 'runtime error\|ERROR' "$D/log" && eval "$2"; then echo "ok   $1"; else echo "FAIL $1 (exit $RC)"; cat "$D"/app/data/books/* 2>/dev/null | cut -c1-200; tail -5 "$D/log"; fails=1; fi; }
+pos() { grep -h '^pos=' "$D"/app/data/books/* | sed 's/^pos=//' | cut -d' ' -f1-2; }
+O='wait 2500
+tap 180 400
+wait 2500'
+fresh del; printf '%s\n' 'wait 2500' 'hold 180 400' 'wait 1000' 'tap 850 985' 'wait 200' 'tap 850 985' 'wait 1500' quit | run
+ok "double tap on Delete keeps the book" '[ -e $D/books/a.epub ]'
+fresh del2; printf '%s\n' 'wait 2500' 'hold 180 400' 'wait 1000' 'tap 850 985' 'wait 1500' 'tap 850 985' 'wait 1500' quit | run
+ok "a confirmed Delete still deletes" '[ ! -e $D/books/a.epub ]'
+fresh ref; (echo "$O"; for i in 1 2 3 4 5 6; do echo next; echo 'wait 1500'; done; echo quit) | run; P6=$(pos); ok "six page turns ($P6)" '[ -n "$P6" ]'
+fresh fast; (echo "$O"; for i in 1 2 3 4 5 6; do echo 'tap 1150 900'; echo 'wait 60'; done; echo 'wait 1500'; echo quit) | run; ok "six very fast taps land on the same page, no link followed" '[ "$(pos)" = "$P6" ] && ! grep -q OVERLAP $D/log'
+fresh slide; (echo "$O"; for i in 1 2 3 4 5 6; do echo next; echo 'wait 1500'; done; printf '%s\n' next 'wait 20' back 'wait 1500' next 'tap 632 840' 'down 600 1400' 'wait 1500' 'up 600 1400' 'wait 1500' 'tap 632 600' 'wait 900' back 'wait 1500' quit) | run; ok "pressing before the menu appears does not move the slider" '[ "$(pos)" = "$P6" ]'
+fresh rep; (echo "$O"; echo next; for i in $(seq 20); do echo repeat; echo 'wait 30'; done; echo 'wait 1500'; echo quit) | run; ok "holding the button turns no unseen pages" '! grep -q OVERLAP $D/log && [ "$(grep -c "refresh TEXT" $D/log)" -le 4 ] && [ "$(pos | cut -c1)" = 3 ]'
+fresh repl; python3 - "$D/books" <<'P'
+import sys,os
+open(sys.argv[1]+'/b.txt','w').write('\n\n'.join(f'Short {i} lorem ipsum dolor sit amet.' for i in range(60)))
+os.remove(sys.argv[1]+'/a.epub')
+P
+(echo "$O"; echo next; echo 'wait 2500'; echo quit) | run; n1=$(grep -h '^pages=' $D/app/data/books/* | cut -d' ' -f3)
+python3 -c "open('$D/books/b.txt','w').write('\n\n'.join(f'Long {i} lorem ipsum dolor sit amet.' for i in range(600)))"
+(echo "$O"; echo next; echo 'wait 2500'; echo quit) | run; n2=$(grep -h '^pages=' $D/app/data/books/* | cut -d' ' -f3); ok "a replaced file is counted again ($n1 -> $n2 pages)" '[ "$n2" -gt "$((n1 * 5))" ]'
+fresh rot; mkdir -p $D/app/data; echo rotation=5 >$D/app/data/settings.txt
+(echo "$O"; printf '%s\n' 'tap 632 840' 'wait 1000' 'tap 1064 75' 'wait 1000' 'tap 632 1230' 'wait 500' "shot $D/keys.png" 'tap 1150 1600' 'wait 6000' "shot $D/res.png" next next next next 'wait 1500' 'gyro 1' 'wait 30' 'tap 700 500' 'wait 6000' "shot $D/res2.png" 'tap 700 500' 'wait 2000' "shot $D/hit.png" quit) | run; ok "rotating the search results ($(pos))" 'pos | awk "{exit !(\$2 <= 1)}" && grep -q "gyro 1.*refresh FULL" $D/log || grep -A1 "gyro 1\|wait 30" $D/log | grep -q FULL'
+[ $fails = 0 ] && echo "ALL PASSED"; exit $fails
