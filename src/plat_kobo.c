@@ -154,12 +154,16 @@ static bool refill(int timeout)
 	struct pollfd p[8];
 	for (int i = 0; i < ndev; i++) p[i] = (struct pollfd){ devs[i], POLLIN, 0 };
 	int r = poll(p, ndev, timeout);
+	if (r < 0 && errno != EINTR) usleep(50000);   // never spin on a lasting error
 	if (r <= 0) return false;
 	for (int i = 0; i < ndev; i++) {
 		if (p[i].revents & POLLIN) {
 			ssize_t n = read(devs[i], q, sizeof q);
 			if (n >= (ssize_t)sizeof q[0]) { qh = 0; qn = (int)(n / sizeof q[0]); return true; }
-		} else if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) { close(devs[i]); devs[i] = devs[--ndev]; if (!ndev) exit(3); return false; }
+			if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+			p[i].revents = POLLERR;   // it would be reported as readable for ever
+		}
+		if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) { logmsg("input device lost"); close(devs[i]); devs[i] = devs[--ndev]; if (!ndev) exit(3); return false; }
 	}
 	return false;
 }
@@ -199,6 +203,13 @@ int plat_battery(bool *charging)
 	if (charging) { snprintf(p, sizeof p, "%s/status", battery); *charging = get(p, t, sizeof t) && !strcmp(t, "Charging"); }
 	snprintf(p, sizeof p, "%s/capacity", battery);
 	return battery[0] && get(p, t, sizeof t) ? CLAMPI(atoi(t), 0, 100) : -1;
+}
+
+bool plat_plugged(void)   // a full battery on the cable says "Full" or "Not charging"
+{
+	char p[120], t[32];
+	snprintf(p, sizeof p, "%s/status", battery);
+	return !get(p, t, sizeof t) || strcmp(t, "Discharging");
 }
 
 static void alarm_set(int secs)

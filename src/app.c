@@ -111,6 +111,7 @@ typedef struct { int x, y, w, h; void (*fn)(int); int arg; bool slider; } Zone;
 static Zone zones[160]; static int nz;
 static int drag = -1;
 static void zone(int x, int y, int w, int h, void (*fn)(int), int arg) { if (nz < LEN(zones)) zones[nz++] = (Zone){ x, y, w, h, fn, arg, false }; }
+static time_t drawn_min;   // the minute on screen
 static Screen drawn_scr; static bool drawn_dlg; static int drawn_rot;
 static bool zones_stale(void);
 static bool renumbered;   // the entries of the list on screen are no longer the ones drawn
@@ -1326,7 +1327,7 @@ static void off2(int a)
 {
 	stat_dwell();
 	save_book(); settings_save(); lib_save(); hist_save(); bat_note(time(NULL), 0); bat_save();
-	draw_sleep("Powered off", 0, 0);
+	draw_sleep(a == 1 ? "Powered off to save the battery" : "Powered off", 0, 0);
 	plat_light(0, S.warmth);
 	usleep(900000);
 	plat_poweroff();
@@ -1376,7 +1377,13 @@ static void do_sleep(const char *why)
 	usleep(900000);   // let the panel finish before the power goes
 	long t0 = plat_sleep_begin(), left = 0;
 	int naps = 0, refused = 0;
+	int64_t awake0 = now_ms();   // since when it has not really slept
 	for (;;) {
+		if (plat_plugged()) awake0 = now_ms();
+		else if (now_ms() - awake0 > 30 * 60000) {
+			logmsg("could not stay asleep for 30 minutes (suspended %d times, refused %d): powering off", naps, refused);
+			plat_sleep_end(); bat_note(time(NULL), 's'); off2(1); return;
+		}
 		if (S.poweroff_h && (left = S.poweroff_h * 3600L - (plat_clock() - t0)) <= 30) { plat_sleep_end(); bat_note(time(NULL), 's'); off2(0); return; }
 		long wake = left;
 		if (S.sleep_screen == 0) {   // the dashboard shows the date: wake just after midnight to change it
@@ -1393,10 +1400,12 @@ static void do_sleep(const char *why)
 		bool ok = plat_suspend_prepare();
 		if (ok) {
 			if (wait_wake(2000)) break;   // the kernel needs this pause before the next step
+			long c = plat_clock();
 			ok = plat_suspend((int)wake);
+			if (plat_clock() - c >= 60) awake0 = now_ms();
 		}
 		if (ok) naps++; else refused++;
-		if (wait_wake(ok ? 3000 : 15000)) break;   // otherwise awake for a reason we don't know: sleep again
+		if (wait_wake(ok ? 3000 : plat_plugged() ? 60000 : 15000)) break;   // otherwise awake for a reason we don't know: sleep again
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();
@@ -1433,6 +1442,7 @@ static void draw(void)
 	case SC_BAT: draw_bat(); break;
 	}
 	if (dlg.on) draw_dialog();
+	drawn_min = time(NULL) / 60;
 	renumbered = false; drawn_scr = scr; drawn_dlg = dlg.on; drawn_rot = rot;
 	present(m);
 	if (dlg.fresh) { dlg.fresh = false; dlg.seen = now_ms(); }
@@ -1445,9 +1455,9 @@ static bool idle_step(void)
 	if (bk) {
 		View v = cur;
 		if (moved) { touch_anchor(); return true; }
-		if (book_next(bk, &v) && !cached(v)) { page_px(v); return true; }
+		if (book_next(bk, &v) && !cached(v)) return page_px(v) != NULL;   // out of memory: stop, do not try for ever
 		v = cur;
-		if (book_prev(bk, &v) && !cached(v)) { page_px(v); return true; }
+		if (book_prev(bk, &v) && !cached(v)) return page_px(v) != NULL;
 		if (guard_on) { guard_clear(); guard_on = false; return true; }
 		if (!counted) {
 			if (book_count_step(bk)) return true;
@@ -1562,8 +1572,10 @@ static void on_hold(void)
 
 static void handle(Event *e)
 {
-	if (e->type != EV_GYRO) last_input = now_ms();
-	if (e->type == EV_DOWN || e->type == EV_BTN_FWD || e->type == EV_BTN_BACK) nap_at = 0;
+	// A button held down or something resting on the glass, as in a bag, must not keep the Kobo awake: only the start and the end count.
+	bool held_on = e->type == EV_MOVE || ((e->type == EV_BTN_FWD || e->type == EV_BTN_BACK) && e->x == 2);
+	if (e->type != EV_GYRO && !held_on) last_input = now_ms();
+	if (e->type == EV_DOWN || ((e->type == EV_BTN_FWD || e->type == EV_BTN_BACK) && !held_on)) nap_at = 0;
 	switch (e->type) {
 	case EV_DOWN: case EV_MOVE: case EV_UP: on_touch(e); break;
 	case EV_BTN_FWD: case EV_BTN_BACK: {
@@ -1588,9 +1600,17 @@ static void handle(Event *e)
 }
 
 static int64_t tick_at;
+static bool clock_shown(void)
+{
+	if (scr == SC_LIB) return true;
+	if (scr != SC_READ || !bk->reflow || !S.footer) return false;
+	for (int i = 0; i < 3; i++) if (S.foot[i] == 9 || S.foot[i] == 11) return true;
+	return false;
+}
 static void tick(void)   // every 20 seconds while awake
 {
 	bat_tick();
+	if (time(NULL) / 60 != drawn_min && clock_shown() && !dlg.on && !down && !dirty && !soft_shown) redraw(RF_TEXT);   // refreshes only the digits that changed
 	static int was = -1;
 	bool chg; plat_battery(&chg);
 	if (S.auto_light && scr != SC_LIGHT) apply_light();
@@ -1640,7 +1660,11 @@ int app_run(void)
 		if (S.sleep_min && t >= last_input + S.sleep_min * 60000LL) { do_sleep("idle"); continue; }
 		if (nap_at && t >= nap_at) { nap_at = 0; do_sleep("cover still shut"); continue; }
 		if (save_at && t >= save_at) { save_book(); continue; }
-		if (t >= tick_at) { tick_at = t + 20000; tick(); continue; }
+		if (t >= tick_at) {
+			struct timespec w; clock_gettime(CLOCK_REALTIME, &w);
+			tick_at = t + MINI(20000, 60020 - (w.tv_sec % 60 * 1000 + w.tv_nsec / 1000000));   // one of them just after the minute changes
+			tick(); continue;
+		}
 		if (busy && !dirty) busy = idle_step();
 	}
 	if (exit_code != 88) {

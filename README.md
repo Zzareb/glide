@@ -65,6 +65,7 @@ Copy-protected books, including those bought in the Kobo store, open only in Kob
 - **No NickelMenu tab:** check that the Kobo software version starts with 4, and that the file was named exactly `KoboRoot.tgz`.
 - **Glide does not start:** the reason is in the log.
 - **The battery drains while asleep:** the log says how often the Kobo really went to sleep ("suspended ... times").
+- **"Powered off to save the battery":** the Kobo could not stay asleep for 30 minutes, so Glide turned it off. Press the power button to start it. If it happens again, please report it with the log.
 - **Reporting a problem:** open an [issue](https://github.com/Zzareb/glide/issues) and describe what you did. The log is `.adds/glide/data/log.txt` on the drive. It contains the file names of your books, so look through it before posting it.
 
 ## Build

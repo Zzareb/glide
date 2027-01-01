@@ -1,7 +1,7 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
 #include <time.h>
-#define VERSION "1.3"
+#define VERSION "1.4"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -40,6 +40,7 @@ bool plat_wait(Event *ev, int timeout_ms);          // timeout < 0: forever
 bool plat_pending(void);                            // is input waiting?
 void plat_light(int brightness, int warmth);        // 0..100, 0..10
 int  plat_battery(bool *charging);                  // percent, or -1
+bool plat_plugged(void);                           // on a cable, or not known
 long plat_clock(void);                              // seconds, from the hardware clock
 long plat_sleep_begin(void);                        // returns plat_clock()
 bool plat_suspend_prepare(void);                    // then wait 2 s, then plat_suspend()

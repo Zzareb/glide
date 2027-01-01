@@ -90,6 +90,7 @@ bool plat_wait(Event *ev, int timeout)
 }
 bool plat_pending(void) { return qh < qn; }
 void plat_light(int b, int w) { if (getenv("GLIDE_TRACE")) fprintf(stderr, "light %d warmth %d\n", b, w); }
+bool plat_plugged(void) { return usb; }
 int plat_battery(bool *c) { if (c) *c = usb; return 76; }
 long plat_clock(void) { return now_ms() / 1000; }
 long plat_sleep_begin(void) { return plat_clock(); }

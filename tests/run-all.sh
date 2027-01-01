@@ -20,10 +20,11 @@ formats() {
 bash tests/app-test.sh out/glide-asan "$W/app" "$W/one/harbour.epub" fonts >"$W/out/1-app" 2>&1 &
 python3 tests/device-test.py out/glide-fake "$W/dev" "$W/one" "$PWD/fonts" >"$W/out/2-device" 2>&1 &
 $SUDO bash tests/launcher-test.sh "$W/launch" >"$W/out/3-launcher" 2>&1 &
+python3 tests/idle-test.py out/glide-fake "$W/idle" "$W/one" "$PWD/fonts" >"$W/out/7-idle" 2>&1 &
 formats >"$W/out/4-formats" 2>&1 &
 (for i in 1 2 3; do monkey $i; done) >"$W/out/5-random" 2>&1 &
 (for i in 4 5 6; do monkey $i; done) >"$W/out/6-random" 2>&1 &
 wait
 cat "$W"/out/*
-if grep -q '^FAIL\|Traceback\|Error' "$W"/out/* || [ "$(cat "$W"/out/* | grep -c '^ALL PASSED')" != 3 ] || [ "$(cat "$W"/out/* | grep -c 'random input')" != 6 ]; then echo "SOMETHING FAILED"; exit 1; fi
+if grep -q '^FAIL\|Traceback\|Error' "$W"/out/* || [ "$(cat "$W"/out/* | grep -c '^ALL PASSED')" != 4 ] || [ "$(cat "$W"/out/* | grep -c 'random input')" != 6 ]; then echo "SOMETHING FAILED"; exit 1; fi
 echo "EVERYTHING PASSED"

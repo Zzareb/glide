@@ -2,6 +2,11 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 **Install or update:** copy `KoboRoot.tgz` into the hidden `.kobo` folder of the Kobo's drive, eject, and let it restart. Settings, reading positions and bookmarks are kept. Full instructions, including how to remove it, are in the [README](https://github.com/Zzareb/glide#install).
 
+## New in 1.4
+
+- The clock in the footer and the library changes every minute, redrawing only the digits that changed.
+- Safer battery use in unusual cases: if the Kobo cannot stay asleep for 30 minutes, for example because something keeps waking it, Glide powers it off (never while it is on the cable). A button held down or something resting on the screen, as in a bag, no longer keeps it awake.
+
 ## New in 1.3
 
 - Reading stats (the bars icon in the library): books, hours and pages a year, a yearly goal, hours by month, a calendar of reading days, and time and pace for each book.
@@ -9,7 +14,7 @@ For the **Kobo Libra 2** with Kobo software version 4.
 - Battery graph: tap the battery in the library. It shows the level over 1, 7 or 30 days, and the use while reading and while asleep.
 - The dashboard can show the yearly goal and the next book.
 
-The history starts with this version. Everything stays in `.adds/glide/data` on your Kobo.
+The history starts with version 1.3. Everything stays in `.adds/glide/data` on your Kobo.
 
 ## New in 1.2
 
