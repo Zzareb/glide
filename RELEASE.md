@@ -2,6 +2,10 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 **Install or update:** copy `KoboRoot.tgz` into the hidden `.kobo` folder of the Kobo's drive, eject, and let it restart. Settings, reading positions and bookmarks are kept. Full instructions, including how to remove it, are in the [README](https://github.com/Zzareb/glide#install).
 
+## New in 1.5
+
+- Settings > Opening the cover shows: "Book" goes straight back to your page, as before. "Sleep screen" keeps the sleep screen, so you can read the dashboard; tap the screen or press a page button to go to your book. After 15 seconds it sleeps again, and then the power button wakes it.
+
 ## New in 1.4
 
 - The clock in the footer and the library changes every minute, redrawing only the digits that changed.
@@ -29,4 +33,4 @@ The history starts with version 1.3. Everything stays in `.adds/glide/data` on y
 - Taps while the screen is changing, a thumb resting on the glass and rotating during a search are handled properly.
 - After repeated hangs or a failed power-off, Kobo's own software comes back.
 
-Tested in a simulator and on imitated hardware. This version has not yet been run on a real Libra 2.
+Tested in a simulator and on imitated hardware. Version 1.4 has run on a real Libra 2: after the first night asleep, the battery meter showed 0% used. Version 1.5 has not been run on one yet.

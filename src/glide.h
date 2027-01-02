@@ -1,7 +1,7 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
 #include <time.h>
-#define VERSION "1.4"
+#define VERSION "1.5"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -65,6 +65,7 @@ typedef struct {
 	int sleep_min, poweroff_h, sleep_cover, footer, foot[3];
 	int fit, crop, sort;
 	int goal;                                          // books a year, 0 = none
+	int cover_open;                                    // opening the cover: 0 = back to the book, 1 = the sleep screen stays
 	int sleep_screen;                                  // 0 dashboard, 1 cover
 	int day, day_secs, day_pages, streak;              // reading on the last day something was read
 } Settings;

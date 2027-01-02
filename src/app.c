@@ -738,6 +738,7 @@ static const Row r_fixed[] = {
 	{ "Direction", &S.rtl, SEG(n_dir), .fx = E_PAGE },
 	{ "Rotation", &S.rotation, 1, 0, 5, SEG(n_rot), .fx = E_ROT, .unit = "s" },
 };
+static const char *const n_open[] = { "Book", "Sleep screen" };
 static const Row r_set[] = {
 	{ "Page turns", &S.refresh, SEG(n_refresh) },
 	{ "Full refresh", &S.full_every, 1, SEG(n_every), .vals = v_every },
@@ -749,6 +750,7 @@ static const Row r_set[] = {
 	{ "Sleep after", &S.sleep_min, 1, SEG(n_sleep), .vals = v_sleep },
 	{ "Power off after", &S.poweroff_h, 1, SEG(n_off), .vals = v_off },
 	{ "Sleep with cover", &S.sleep_cover, SEG(n_onoff) },
+	{ "Opening the cover shows", &S.cover_open, SEG(n_open) },
 	{ "Sleep screen", &S.sleep_screen, SEG(n_screen) },
 };
 static const char *const n_auto[] = { "Off", "Warmth", "Both" };
@@ -897,7 +899,7 @@ static void draw_taps(void)
 static void draw_settings(void)
 {
 	header("Settings", close_settings);
-	int rh = C.h > C.w ? 112 : 82, y = draw_rows(r_set, LEN(r_set), 165, rh) + 30, w = (C.w - 120 - 60) / 3;
+	int rh = C.h > C.w ? 112 : 78, y = draw_rows(r_set, LEN(r_set), 165, rh) + 30, w = (C.w - 120 - 60) / 3;
 	button(60, y, w, 100, "Sleep", false, sleep_now, 0);
 	button(90 + w, y, w, 100, "Power off", false, power_off, 0);
 	button(120 + 2 * w, y, w, 100, "Exit to Kobo", true, leave, 0);
@@ -1347,12 +1349,13 @@ static void bat_tick(void)   // called now and then while awake
 static bool cover_shut;
 static int64_t nap_at;      // woken with the cover shut, perhaps in a bag: sleep again unless used
 static void drop_gesture(void);
+static bool peek;          // the cover was opened and the sleep screen is to stay for now
 static bool wakes(Event *e)
 {
 	switch (e->type) {
 	case EV_QUIT: running = false; return true;
 	case EV_COVER_CLOSE: cover_shut = true; return false;
-	case EV_COVER_OPEN: cover_shut = false; return true;
+	case EV_COVER_OPEN: cover_shut = false; peek = S.cover_open; return true;
 	case EV_POWER_UP: return true;
 	case EV_POWER_DOWN: while (plat_wait(e, 2500) && e->type != EV_POWER_UP) if (e->type == EV_QUIT) { running = false; break; } return true;
 	default: return false;
@@ -1363,6 +1366,24 @@ static bool wait_wake(int ms)   // true if the reader wants the device back with
 	Event e; int64_t until = now_ms() + ms, t;
 	while ((t = now_ms()) < until) if (plat_wait(&e, (int)(until - t)) && wakes(&e)) return true;
 	return false;
+}
+// The cover is open on the sleep screen, with the light on.  True: a tap or a button asks for the book.  After 15 seconds it sleeps again.
+static bool peek_wait(void)
+{
+	Event e; int64_t t0 = now_ms(), t; bool tap = false, on = false;
+	peek = false;
+	plat_screen_on(); apply_light();
+	while (!on && (t = now_ms()) < t0 + 15000) {
+		if (!plat_wait(&e, (int)(t0 + 15000 - t))) continue;
+		if (e.type == EV_COVER_CLOSE) { cover_shut = true; break; }
+		if (e.type == EV_DOWN) tap = now_ms() - t0 > 500;   // not the hand that opens the cover
+		else if (e.type == EV_CANCEL) tap = false;
+		else if (e.type == EV_UP) on = tap;
+		else if (e.type == EV_BTN_FWD || e.type == EV_BTN_BACK) on = true;
+		else if (e.type == EV_POWER_DOWN || e.type == EV_POWER_UP || e.type == EV_QUIT) on = wakes(&e);
+	}
+	if (!on) plat_light(0, S.warmth);
+	return on;
 }
 static void do_sleep(const char *why)
 {
@@ -1378,7 +1399,9 @@ static void do_sleep(const char *why)
 	long t0 = plat_sleep_begin(), left = 0;
 	int naps = 0, refused = 0;
 	int64_t awake0 = now_ms();   // since when it has not really slept
+	peek = false;
 	for (;;) {
+		if (peek && peek_wait()) break;
 		if (plat_plugged()) awake0 = now_ms();
 		else if (now_ms() - awake0 > 30 * 60000) {
 			logmsg("could not stay asleep for 30 minutes (suspended %d times, refused %d): powering off", naps, refused);
@@ -1391,7 +1414,7 @@ static void do_sleep(const char *why)
 			if (day_of(now) != shown_day) {
 				shown_day = day_of(now);
 				plat_screen_on(); draw_sleep("Sleeping", now, since);
-				if (wait_wake(900)) break;
+				if (wait_wake(900)) { if (peek) continue; break; }
 			}
 			localtime_r(&now, &tm);
 			long night = 86400 - (tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec) + 5;
@@ -1399,13 +1422,13 @@ static void do_sleep(const char *why)
 		}
 		bool ok = plat_suspend_prepare();
 		if (ok) {
-			if (wait_wake(2000)) break;   // the kernel needs this pause before the next step
+			if (wait_wake(2000)) { if (peek) continue; break; }   // the kernel needs this pause before the next step
 			long c = plat_clock();
 			ok = plat_suspend((int)wake);
 			if (plat_clock() - c >= 60) awake0 = now_ms();
 		}
 		if (ok) naps++; else refused++;
-		if (wait_wake(ok ? 3000 : plat_plugged() ? 60000 : 15000)) break;   // otherwise awake for a reason we don't know: sleep again
+		if (wait_wake(ok ? 3000 : plat_plugged() ? 60000 : 15000) && !peek) break;   // otherwise awake for a reason we don't know: sleep again
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();

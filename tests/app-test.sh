@@ -46,4 +46,9 @@ fresh bat; printf '%s\n' 'wait 2500' power 'wait 9000' power 'wait 1000' quit | 
 fresh stuck; mkdir -p $D/app/data; echo sleep_min=2 >$D/app/data/settings.txt; (echo "$O"; for i in $(seq 200); do echo repeat; echo 'wait 1000'; done; echo quit) | run; ok "a page button held down for minutes does not keep it awake" 'grep -q "sleep (idle)" $D/log'
 fresh nosleep; (printf '%s\n' 'wait 2500' power 'wait 1700000' "shot $D/a.png" 'wait 200000' quit) | run; [ "$(cat $D/rc)" = 88 ] && echo 0 >$D/rc; ok "powers off if it cannot stay asleep for 30 minutes" 'grep -q "could not stay asleep" $D/log && grep -q "POWER OFF" $D/log'
 fresh cable; (printf '%s\n' 'wait 2500' 'usb 1' power 'wait 4000000' power 'wait 1000' quit) | run; ok "but not while on the cable" '! grep -q "POWER OFF" $D/log && grep -q "awake after" $D/log'
+pk() { fresh $1; mkdir -p $D/app/data; echo cover_open=$2 >$D/app/data/settings.txt; shift 2; printf '%s\n' 'wait 2500' 'cover close' 'wait 9000' 'cover open' "$@" quit | run; }
+pk pk0 0 'wait 800'; ok "opening the cover wakes it" 'grep -q "awake after" $D/log'
+pk pk1 1 'wait 5000' "shot $W/pk1/p.png" 'wait 60000'; ok "or leaves the sleep screen and sleeps again" '[ "$(grep -o "^light [0-9]*\|^suspend" $D/log | uniq | tr "\n" ,)" = "light 20,light 0,suspend,light 20,light 0,suspend,light 20," ]'
+pk pk2 1 'wait 3000' 'tap 600 800' 'wait 800' 'wait 20000' 'next' 'wait 500'; ok "until a tap" 'grep -q "refresh.*" $D/log && awk "/after .tap 600 800/{t=1} /awake after/{a=1} END{exit !(a)}" $D/log && [ $(grep -c "sleep (" $D/log) = 1 ]'
+pk pk3 1 'wait 3000' 'cover close' 'wait 20000' 'cover open' 'wait 2000' next 'wait 800'; ok "closing the cover again just sleeps" '[ $(grep -c "sleep (" $D/log) = 1 ] && [ $(grep -c "awake after" $D/log) = 1 ]'
 [ $fails = 0 ] && echo "ALL PASSED"; exit $fails

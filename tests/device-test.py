@@ -69,6 +69,12 @@ time.sleep(1.5); k=n('HW refresh'); send(1,(3,0x2f,0),(3,0x39,-1),(1,0x14a,0),(0
 # lost records: no false tap, and the next tap works
 send(1,(3,0x39,9),(3,0x35,800),(3,0x36,1100),(0,0,0)); time.sleep(.05); send(1,(0,3,0),(3,0x35,810),(0,0,0),(3,0x39,-1),(0,0,0)); time.sleep(1.5); assert n('HW refresh')==k,'false tap'
 tap(1100,800); until(lambda:n('HW refresh')>k,'tap after lost records')
+time.sleep(1); p.terminate(); p.wait(20)
+# opening the cover on the sleep screen: the light comes on, a tap opens the book
+f=app+'/data/settings.txt'; t=open(f).read(); assert 'cover_open=0' in t; open(f,'w').write(t.replace('cover_open=0','cover_open=1'))
+p=subprocess.Popen(cmd,stderr=log,stdout=log,env=env); time.sleep(4); m=mem(); send(0,(1,59,1),(0,0,0)); until(lambda:mem()>m,'sleeps again')
+z=len(text()); a=n('awake'); send(0,(1,59,0),(0,0,0)); until(lambda:re.search('ntx_io 241 [1-9]',text()[z:]),'opening the cover: light on'); time.sleep(1); assert n('awake')==a and 'refresh' not in text()[z:]
+assert rd('/sys/power/state-extended').endswith('0'); tap(600,800); until(lambda:n('awake')>a,'a tap wakes it')
 time.sleep(1); p.terminate(); until(lambda:p.poll() is not None,'exit'); assert p.returncode==0,p.returncode
 assert 'BAD' not in text() and 'failed' not in text(),text()
 assert any(open(f'{app}/data/books/{f}').read().count('pos=') for f in os.listdir(app+'/data/books')); print('ok   progress saved\nALL PASSED')

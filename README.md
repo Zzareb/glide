@@ -44,7 +44,7 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 - **Bookmark:** tap the top right corner.
 - **Brightness:** slide a finger up or down along the left edge.
 - **Book details, delete:** hold a cover in the library.
-- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > Sleep screen changes it to the book cover.
+- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > Sleep screen changes it to the book cover. With Settings > Opening the cover shows > Sleep screen, it stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
 - **Reading stats:** the bars icon in the library. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
 - **To-read list:** the To read tab in the library. Hold a cover to add a book, or type a title you don't have yet.
 - **Battery graph:** tap the battery in the library.
