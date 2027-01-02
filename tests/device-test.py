@@ -29,6 +29,7 @@ def tap(x,y):   # the panel reports swapped axes: raw X is the screen's Y
     send(1,(3,0x39,5),(3,0x35,y),(3,0x36,x),(3,0x3a,80),(0,0,0)); time.sleep(.03); send(1,(3,0x39,-1),(0,0,0))
 def key(c): send(0,(1,c,1),(0,0,0)); time.sleep(.03); send(0,(1,c,0),(0,0,0))
 n=lambda s: text().count(s)
+drawn=lambda: sum('HW refresh' in l and 'top 1632' not in l for l in text().splitlines())   # without the footer clock, which changes every minute
 until(lambda:'Libra 2 1264x1680 @8bpp' in text(),'recognises a Libra 2 and sets 8-bit portrait')
 until(lambda:'input /dev/input/event2: touch=0 keys=0' in text(),'ignores the raw accelerometer')
 until(lambda:'HW ntx_io 241 20' in text() and rd(mix).endswith('7'),'sets brightness and warmth')
@@ -63,11 +64,11 @@ until(lambda:n('awake')>a,'power wakes it with the cover shut'); m=mem(); t=time
 until(lambda:mem()>m,'unused with the cover shut: sleeps again',45); assert 25<time.time()-t and 'poweroff' not in text()
 a=n('awake'); send(0,(1,59,0),(0,0,0)); until(lambda:n('awake')>a,'cover wakes'); time.sleep(1.5)
 # a thumb resting on the glass must not block taps
-send(1,(3,0x2f,0),(3,0x39,7),(3,0x35,1600),(3,0x36,20),(1,0x14a,1),(0,0,0)); time.sleep(.3); k=n('HW refresh')
-send(1,(3,0x2f,1),(3,0x39,8),(3,0x35,800),(3,0x36,1100),(0,0,0)); time.sleep(.05); send(1,(3,0x39,-1),(0,0,0)); until(lambda:n('HW refresh')>k,'second finger taps')
-time.sleep(1.5); k=n('HW refresh'); send(1,(3,0x2f,0),(3,0x39,-1),(1,0x14a,0),(0,0,0)); time.sleep(1.5); assert n('HW refresh')==k,'lifting the thumb did something'
+send(1,(3,0x2f,0),(3,0x39,7),(3,0x35,1600),(3,0x36,20),(1,0x14a,1),(0,0,0)); time.sleep(.3); k=drawn()
+send(1,(3,0x2f,1),(3,0x39,8),(3,0x35,800),(3,0x36,1100),(0,0,0)); time.sleep(.05); send(1,(3,0x39,-1),(0,0,0)); until(lambda:drawn()>k,'second finger taps')
+time.sleep(1.5); k=drawn(); send(1,(3,0x2f,0),(3,0x39,-1),(1,0x14a,0),(0,0,0)); time.sleep(1.5); assert drawn()==k,'lifting the thumb did something'
 # lost records: no false tap, and the next tap works
-send(1,(3,0x39,9),(3,0x35,800),(3,0x36,1100),(0,0,0)); time.sleep(.05); send(1,(0,3,0),(3,0x35,810),(0,0,0),(3,0x39,-1),(0,0,0)); time.sleep(1.5); assert n('HW refresh')==k,'false tap'
+send(1,(3,0x39,9),(3,0x35,800),(3,0x36,1100),(0,0,0)); time.sleep(.05); send(1,(0,3,0),(3,0x35,810),(0,0,0),(3,0x39,-1),(0,0,0)); time.sleep(1.5); assert drawn()==k,'false tap'
 tap(1100,800); until(lambda:n('HW refresh')>k,'tap after lost records')
 time.sleep(1); p.terminate(); p.wait(20)
 # opening the cover on the sleep screen: the light comes on, a tap opens the book
