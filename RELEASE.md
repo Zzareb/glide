@@ -2,6 +2,11 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 **Install or update:** copy `KoboRoot.tgz` into the hidden `.kobo` folder of the Kobo's drive, eject, and let it restart. Settings, reading positions and bookmarks are kept. Full instructions, including how to remove it, are in the [README](https://github.com/Zzareb/glide#install).
 
+## New in 2.0.2
+
+- Opening and closing a book and waking up are about 0.3 seconds faster: they no longer turn the screen black each time.
+- Settings > Page Turns > Black Blink (it was Clear Ghosts in Menus) now covers everything outside the pages of a book. When Needed: once traces have built up, and before the sleep screen. Every Screen: always. Never: no black at all.
+
 ## New in 2.0.1
 
 - White with thin outlines is now the standard look. On a real Libra 2 the light greys made every change of screen slow and restless; white changes directly, like turning a page. The greys are still there: Settings > Display > White Background. Choose again after this update if you want them.
@@ -62,4 +67,4 @@ The history starts with version 1.3. Everything stays in `.adds/glide/data` on y
 - Taps while the screen is changing, a thumb resting on the glass and rotating during a search are handled properly.
 - After repeated hangs or a failed power-off, Kobo's own software comes back.
 
-Tested in a simulator and on imitated hardware. Version 1.4 has run on a real Libra 2: after the first night asleep, the battery meter showed 0% used. Version 2.0 has run on one too; 2.0.1 has not yet.
+Tested in a simulator and on imitated hardware. Version 1.4 has run on a real Libra 2: after the first night asleep, the battery meter showed 0% used. Versions 2.0 and 2.0.1 were tried on one too, which is how the white look was chosen; 2.0.2 has not been yet.

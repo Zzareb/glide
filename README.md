@@ -85,7 +85,7 @@ The sun button, or Light while reading. Brightness, warmth, night mode, automati
 ### Settings
 
 - **White Background:** under Display. Switched off, menus have soft greys, but changing screens takes longer and leaves more traces.
-- **Traces of earlier screens (ghosts):** once they have built up in the menus, the screen turns black for a moment before the next one; a switch or slider is cleaned on its own. Page Turns > Clear Ghosts in Menus sets this. Full Refresh clears book pages.
+- **Traces of earlier screens (ghosts):** Page Turns > Black Blink turns the screen black for a moment to clear them: when needed, at every change of screen, or never. A switch or slider is cleaned on its own. Full Refresh clears book pages.
 - **Footer:** choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
 - **Tap Areas:** nine areas; tap one to change what it does.
 - **Sleep:** the power button or the cover. The sleep screen shows the date, your book, your goals and the battery; Sleep Screen changes it to the book cover.

@@ -1231,7 +1231,7 @@ static const Row r_s2[] = {
 };
 static const Row r_s3[] = { { "Sleep", .fn = open_sub, .arg = SUB_SLEEP, .ic = IC_CLOCK }, { "Battery", .fn = open_bat, .ic = IC_BAT } };
 static const Row r_light[] = { { "Auto Light", &S.auto_light, SEG(n_auto), .fx = E_LIGHT, .ic = IC_CLOCK }, { "Bedtime", &S.bedtime, SEG(n_bed), .vals = v_bed, .fx = E_LIGHT, .ic = IC_MOON }, { "White Background", &S.plain, SEG(n_onoff), .ic = IC_COVER } };
-static const Row r_turn[] = { { "Page Turns", &S.refresh, SEG(n_refresh), .ic = IC_ZAP }, { "Full Refresh", &S.full_every, SEG(n_every), .vals = v_every, .ic = IC_PAGE }, { "Refresh at New Chapter", &S.full_chapter, SEG(n_onoff), .ic = IC_LIST }, { "Clear Ghosts in Menus", &S.deghost, SEG(n_ghost), .vals = v_ghost, .ic = IC_GRID } };
+static const Row r_turn[] = { { "Page Turns", &S.refresh, SEG(n_refresh), .ic = IC_ZAP }, { "Full Refresh", &S.full_every, SEG(n_every), .vals = v_every, .ic = IC_PAGE }, { "Refresh at New Chapter", &S.full_chapter, SEG(n_onoff), .ic = IC_LIST }, { "Black Blink", &S.deghost, SEG(n_ghost), .vals = v_ghost, .ic = IC_GRID } };
 static const Row r_sleep[] = {
 	{ "Sleep After", &S.sleep_min, SEG(n_sleep), .vals = v_sleep, .ic = IC_CLOCK }, { "Power Off After", &S.poweroff_h, SEG(n_off), .vals = v_off, .ic = IC_POWER }, { "Sleep with Cover", &S.sleep_cover, SEG(n_onoff), .ic = IC_COVER },
 	{ "Opening the Cover Shows", &S.cover_open, SEG(n_open), .ic = IC_BOOK }, { "Sleep Screen", &S.sleep_screen, SEG(n_screen), .ic = IC_MOON },
@@ -1312,7 +1312,7 @@ static void draw_sub(void)
 	static const char *const nm[] = { "Display", "Page Turns", "Sleep", "Footer" };
 	static const struct { const Row *r; int n; const char *hint; } list[] = {
 		{ r_light, LEN(r_light), "Auto Light warms the screen in the three hours before bedtime. Both also dims it. Warmth is then the evening value. White Background is quick and smooth. Without it menus have softer greys, but changing screens takes longer." },
-		{ r_turn, LEN(r_turn), "Fast turns pages quickest. Crisp leaves the least behind. A full refresh blinks once and clears the screen. Clear Ghosts turns menus black for a moment before the next screen: once traces have built up, or every time." },
+		{ r_turn, LEN(r_turn), "Fast turns pages quickest. Crisp leaves the least behind. A full refresh blinks once and clears the screen. Black Blink clears traces outside the book: the screen turns black before the next one." },
 		{ r_sleep, LEN(r_sleep), "Asleep, the battery lasts for weeks. Powered off, it uses nothing, but starting takes longer." },
 		{ r_foot, LEN(r_foot), "PDF and comic pages use the whole screen and have no footer." } };
 	int y = 190, w = C.w - 2 * M; char a[16], b[16];
@@ -1879,9 +1879,9 @@ static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0
 		draw_text(0, C.h - 71, C.w, line, 32, true, AL_C, 0);
 	}
 	bool night = S.night; S.night = 0;
-	bool deep = now == since;   // this picture stays for hours; not for the new date at midnight
-	if (deep) slate(true);
-	present(deep ? RF_TEXT : RF_FULL);
+	bool empty = now == since;   // not for the new date at midnight
+	if (empty) slate(S.deghost);   // by way of black: this picture stays for hours, and nobody is waiting
+	present(empty ? RF_TEXT : RF_FULL);
 	S.night = night;
 	rot = keep; set_rotation();
 }
@@ -1992,7 +1992,7 @@ static void do_sleep(const char *why)
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();
-	slate(true);   // the panel works on this while the page is prepared
+	slate(S.deghost == 2 || worn_out());   // the panel works on this while the page is prepared
 	bat_note(time(NULL), 's');   // the clock has just been put right
 	logmsg("awake after %ld min, battery %d%%, suspended %d times, refused %d", slept / 60, plat_battery(NULL), naps, refused);
 	apply_light();
@@ -2010,8 +2010,8 @@ static void draw(void)
 	dirty = false; want_mode = RF_FAST; nz = 0;
 	moving = scr != drawn_scr || dlg.on != drawn_dlg || (m == RF_TEXT && scr != SC_READ);   // the last: another page of a list
 	bool whole = m == RF_FULL ? scr != SC_READ || drawn_scr != SC_READ : scr != drawn_scr && !(on_page(scr) && on_page(drawn_scr));
-	bool deep = m == RF_FULL || S.deghost == 2 || worn_out();   // opening and closing a book count as RF_FULL
-	if (whole && !fresh && (deep || (S.deghost && !S.plain))) slate(deep);   // the panel works on this while the screen is drawn.  White on white needs no emptying, as when turning a page
+	bool deep = S.deghost == 2 || worn_out();
+	if (whole && !fresh && (deep || m == RF_FULL || (S.deghost && !S.plain))) slate(deep);   // the panel works on this while the screen is drawn.  RF_FULL: opening or closing a book.  Otherwise white on white needs no emptying, as when turning a page
 	switch (scr) {
 	case SC_LIB: draw_library(); break;
 	case SC_READ: draw_page(); break;
