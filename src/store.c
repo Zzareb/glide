@@ -255,6 +255,7 @@ void lib_scan(void)
 			if (!b) break;
 			free(b->title); free(b->author); b->title = strdup(t); b->author = strdup(a);
 			b->size = sz; b->mtime = mt; b->last_read = lr; b->progress = pr; b->indexed = fl & 1; b->bad = fl & 2; b->finished = fl & 4;
+			if (!(fl & 8) && !b->bad) for (const char *s = t; s < q; s++) if ((unsigned char)*s > 127) b->indexed = false;   // before 1.6 some accented letters were lost: read these names again
 		}
 		free(buf);
 	}
@@ -281,7 +282,7 @@ void lib_save(void)
 	char p[600], *buf = NULL; size_t n = 0;
 	FILE *f = open_memstream(&buf, &n);
 	if (!f) return;
-	for (int i = 0; i < nlib; i++) { LibBook *b = lib[i]; fprintf(f, "%ld %ld %ld %d %d\t%s\t%s\t%s\n", b->size, b->mtime, b->last_read, b->progress, b->indexed | b->bad << 1 | b->finished << 2, b->title, b->author, b->path); }
+	for (int i = 0; i < nlib; i++) { LibBook *b = lib[i]; fprintf(f, "%ld %ld %ld %d %d\t%s\t%s\t%s\n", b->size, b->mtime, b->last_read, b->progress, b->indexed | b->bad << 1 | b->finished << 2 | 8, b->title, b->author, b->path); }
 	fclose(f);
 	snprintf(p, sizeof p, "%s/data/library.txt", app_dir);
 	if (buf) file_write_atomic(p, buf, n);

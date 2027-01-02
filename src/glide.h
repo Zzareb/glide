@@ -198,6 +198,7 @@ int  book_search_page(Book *b, View v, const char *needle, Hit *hits, int max);
 int fonts_scan(void);
 int fonts_count(void);
 const char *fonts_name(int i);
+fz_font *fonts_open(int i);          // the regular style, or NULL
 void fonts_install(void);
 
 // ---------------------------------------------------------------- drawing
@@ -213,6 +214,7 @@ void draw_round(int x, int y, int w, int h, int r, int fill, int stroke);   // -
 enum { AL_L, AL_C, AL_R };
 int  draw_text(int x, int y, int w, const char *s, int size, bool bold, int align, int g); // y = baseline; ellipsised
 int  draw_text_wrap(int x, int y, int w, int maxlines, const char *s, int size, bool bold, int align, int g, int lh);
+void draw_with(fz_font *f);          // text is drawn and measured in this font until draw_with(NULL)
 int  text_width(const char *s, int size, bool bold);
 void draw_icon(Icon ic, int cx, int cy, int size, int g);
 void draw_image(const uint8_t *src, int sw, int sh, int x, int y);

@@ -39,6 +39,8 @@ static void fonts_dir(const char *dir)
 		fz_catch(ctx) { fz_report_error(ctx); continue; }
 		// strip a trailing style from the full name to obtain the family
 		static const char *st[] = { "regular", "bold", "italic", "oblique", "roman", "book", "medium", "bolditalic" };
+		char *last = strrchr(name, ' ');
+		if (strlen(name) == 31 && last) for (int i = 0; i < LEN(st); i++) if (!strncasecmp(last + 1, st[i], strlen(last + 1))) { *last = 0; break; }   // MuPDF cuts long names, possibly within the style
 		for (bool again = true; again;) {
 			again = false;
 			for (int i = 0; i < LEN(st); i++) {
@@ -80,6 +82,15 @@ static fz_font *sys_font(fz_context *c, const char *name, int bold, int ital, in
 			if (fam[i].file[order[k]][0]) return fz_new_font_from_file(c, NULL, fam[i].file[order[k]], 0, 0);
 	}
 	return NULL;
+}
+fz_font *fonts_open(int i)
+{
+	fz_font *f = NULL;
+	if (i < 0 || i >= nfam) return NULL;
+	fz_var(f);
+	fz_try(ctx) f = sys_font(ctx, fam[i].family, 0, 0, 0);
+	fz_catch(ctx) { fz_report_error(ctx); f = NULL; }
+	return f;
 }
 static fz_font *sys_cjk(fz_context *c, const char *n, int o, int s) { return NULL; }
 static fz_font *sys_fallback(fz_context *c, int script, int lang, int serif, int b, int i) { return NULL; }

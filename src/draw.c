@@ -106,10 +106,13 @@ void draw_round(int x, int y, int w, int h, int r, int fill, int stroke)
 	end();
 }
 
+static fz_font *with;                 // draw text in this font instead of the interface's
+void draw_with(fz_font *f) { with = f; }
+#define FACE(bold) (with ? with : ui[bold])
 static float measure(const char *s, int size, bool bold)
 {
 	fz_matrix m = fz_make_matrix(size, 0, 0, size, 0, 0);
-	fz_try(ctx) m = fz_measure_string(ctx, ui[bold], m, s, 0, 0, FZ_BIDI_LTR, FZ_LANG_UNSET);
+	fz_try(ctx) m = fz_measure_string(ctx, FACE(bold), m, s, 0, 0, FZ_BIDI_LTR, FZ_LANG_UNSET);
 	fz_catch(ctx) fz_report_error(ctx);
 	return m.e;
 }
@@ -144,7 +147,7 @@ int draw_text(int x, int y, int w, const char *s, int size, bool bold, int align
 	fz_var(t);
 	fz_try(ctx) {
 		t = fz_new_text(ctx);
-		fz_show_string(ctx, t, ui[bold], fz_make_matrix(size, 0, 0, -size, px, y), buf, 0, 0, FZ_BIDI_LTR, FZ_LANG_UNSET);
+		fz_show_string(ctx, t, FACE(bold), fz_make_matrix(size, 0, 0, -size, px, y), buf, 0, 0, FZ_BIDI_LTR, FZ_LANG_UNSET);
 		fz_fill_text(ctx, dev, t, fz_identity, fz_device_gray(ctx), &col, 1, fz_default_color_params);
 	}
 	fz_always(ctx) fz_drop_text(ctx, t);

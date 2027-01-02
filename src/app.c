@@ -9,7 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS, SC_STATS, SC_READS, SC_BAT, SC_ALL, SC_PICK, SC_NOTE } Screen;
+typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS, SC_STATS, SC_READS, SC_BAT, SC_ALL, SC_PICK, SC_NOTE, SC_FONTS } Screen;
 static Screen scr = SC_LIB, settings_from, keys_from;
 static bool keys_wish;           // the keyboard is asking for a title for the to-read list
 
@@ -833,6 +833,45 @@ static void changed(const Row *r)
 	redraw(m);
 }
 static void row_seg(int a) { const Row *r = &act_rows[a >> 8]; if (*r->v == (a & 255)) return; *r->v = a & 255; changed(r); }
+// The list of fonts, each shown with words from the page being read, in the size in use.
+static int fonts_per(void) { return MAXI(1, (C.h - 165 - 90) / 230); }
+static void open_fonts(int a)
+{
+	int i;
+	for (i = fonts_count() - 1; i >= 0 && strcmp(fonts_name(i), S.font); i--);
+	list_page = (i + 1) / fonts_per(); scr = SC_FONTS; redraw(RF_UI);
+}
+static void fonts_back(int a) { scr = SC_SHEET; redraw(RF_TEXT); }
+static void pick_font(int k)
+{
+	scr = SC_SHEET; redraw(RF_TEXT);
+	if (!strcmp(S.font, fonts_name(k - 1))) return;
+	snprintf(S.font, sizeof S.font, "%s", fonts_name(k - 1));   // 0 is the book's own font, which has no name
+	changed(&(Row){ .v = &font_ix, .fx = E_LAYOUT });
+}
+static void draw_fonts(void)
+{
+	const int rh = 230, size = CLAMPI((int)(S.font_size * 300 / 720.f), 32, 50);
+	const char *s = anchor.text, *dot = strstr(s, ". "); char say[120];
+	if (*s >= 'a' && *s <= 'z') { if (dot && strlen(dot) > 42) s = dot + 2; else if (strchr(s, ' ')) s = strchr(s, ' ') + 1; }   // the page may begin in the middle of a word
+	snprintf(say, sizeof say, "%s", s);
+	if (strlen(say) > 30 && strrchr(say, ' ')) strcpy(strrchr(say, ' '), "\xe2\x80\xa6"); else strcpy(say, "The quick brown fox jumps over the lazy dog, 1234567890.");
+	header("Font", fonts_back);
+	list_count = fonts_count() + 1; list_per = fonts_per();
+	pager(C.h - 45);
+	for (int i = 0; i < list_per && list_page * list_per + i < list_count; i++) {
+		int k = list_page * list_per + i, y = 165 + i * rh; bool on = !strcmp(S.font, fonts_name(k - 1));
+		fz_font *f = fonts_open(k - 1);
+		draw_with(f);
+		draw_text(60, y + 56, C.w - 240, k ? fonts_name(k - 1) : "Book's own", 46, true, AL_L, 0);
+		if (k) draw_text_wrap(60, y + 118, C.w - 120, 2, say, size, false, AL_L, 50, 62);
+		else draw_text_wrap(60, y + 118, C.w - 120, 2, "The font chosen by the publisher, if the book has one.", 36, false, AL_L, 50, 62);
+		draw_with(NULL); fz_drop_font(ctx, f);
+		if (on) draw_icon(IC_CHECK, C.w - 90, y + 44, 54, 0);
+		draw_fill(60, y + rh - 1, C.w - 120, 1, 190);
+		zone(0, y, C.w, rh, pick_font, k);
+	}
+}
 static void open_sub(int s) { scr = s; redraw(RF_UI); }
 static void row_step(int a)
 {
@@ -883,7 +922,8 @@ static int draw_rows(const Row *rows, int n, int y, int rh)
 		bool cyc = r->vals || r->v == &font_ix || r->v == &S.rotation;
 		draw_round(x, cy - 37, 110, 74, 18, 255, 0); draw_icon(cyc ? IC_LEFT : IC_MINUS, x + 55, cy, 42, 0);
 		draw_round(right - 110, cy - 37, 110, 74, 18, 255, 0); draw_icon(cyc ? IC_RIGHT : IC_PLUS, right - 55, cy, 42, 0);
-		draw_text(x + 116, cy + 13, ctl - 232, t, 36, true, AL_C, 0);
+		if (r->v == &font_ix) { draw_round(x + 122, cy - 37, ctl - 244, 74, 18, 255, 0); zone(x + 130, y, ctl - 260, rh, open_fonts, 0); }
+		draw_text(x + 130, cy + 13, ctl - 260, t, 36, true, AL_C, 0);
 		zone(x - 20, y, 150, rh, row_step, i << 1); zone(right - 130, y, 150, rh, row_step, i << 1 | 1);
 	}
 	return y;
@@ -1640,6 +1680,7 @@ static void draw(void)
 	case SC_ALL: draw_all(); break;
 	case SC_PICK: draw_pick(); break;
 	case SC_NOTE: draw_note(); break;
+	case SC_FONTS: draw_fonts(); break;
 	}
 	if (dlg.on) draw_dialog();
 	drawn_min = time(NULL) / 60;
@@ -1695,7 +1736,7 @@ static void page_button(int dir)
 	if (dlg.on) return;
 	if (scr == SC_READ || scr == SC_MENU || scr == SC_SHEET || (scr == SC_LIGHT && bk)) turn(dir);
 	else if (scr == SC_NOTE) back_to_page(0);
-	else if (scr == SC_LIB || scr == SC_TOC || scr == SC_MARKS || scr == SC_RESULTS || scr == SC_READS) flip_list(dir);
+	else if (scr == SC_LIB || scr == SC_TOC || scr == SC_MARKS || scr == SC_RESULTS || scr == SC_READS || scr == SC_FONTS) flip_list(dir);
 	else if (scr == SC_STATS) stats_month(dir);
 }
 static void tap_page(int x, int y)
@@ -1830,7 +1871,7 @@ int app_run(void)
 	draw_fill(0, 0, C.w, C.h, 255);
 	draw_text(0, C.h / 2, C.w, "Glide", 96, true, AL_C, 0);
 	present(RF_FULL);
-	fonts_scan(); lib_scan(); sort_lib(); hist_load(); bat_note(time(NULL), 'x');
+	logmsg("fonts: %d", fonts_scan()); lib_scan(); sort_lib(); hist_load(); bat_note(time(NULL), 'x');
 	last_input = now_ms(); redraw(RF_TEXT);
 	bool busy = true;
 	while (running) {

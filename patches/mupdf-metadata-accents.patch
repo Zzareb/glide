@@ -1,0 +1,13 @@
+diff --git a/source/html/epub-doc.c b/source/html/epub-doc.c
+index a7e8c2e..cc282b7 100644
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -892,7 +892,7 @@ epub_parse_nav(fz_context *ctx, epub_document *doc, const char *path)
+ 
+ static int my_isspace(char c)
+ {
+-	if (c <= 32 || c == 127 || (unsigned char)c == 160)
++	if ((unsigned char)c <= 32 || c == 127) /* Glide: not 160, which is also part of letters in UTF-8 */
+ 		return 1;
+ 	return 0;
+ }

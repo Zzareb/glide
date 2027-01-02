@@ -61,7 +61,7 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 - **Jump in the book:** drag the slider in the menu. Rest your finger to see a small picture of the page.
 - **Footnotes:** tap the number or star. The note opens over the page; tap outside it to close it.
 - **Bookmark:** tap the top right corner.
-- **Text:** menu > Text. "These settings for" chooses between all books and only this one.
+- **Text:** menu > Text. "These settings for" chooses between all books and only this one. Tap the font's name to see all fonts with words from your page.
 - **Your own fonts:** put .ttf or .otf files in a folder named `fonts` on the drive.
 
 ### Library

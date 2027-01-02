@@ -8,6 +8,9 @@ For the **Kobo Libra 2** with Kobo software version 4.
 - Footnotes open over the page: tap a raised number, a star or a number in brackets. Other links still jump.
 - Page preview: drag the progress slider and let your finger rest to see the page it points to.
 - A book can have its own font, size and other text settings: Text > These settings for > This book.
+- Font list with a preview: tap the font's name under Text. Each font is shown with words from your page, in your text size.
+- Fixed: the letters à, Š and the Russian Р were missing from EPUB titles and authors in the library.
+- Fixed: bold italic text in Atkinson Hyperlegible now uses its real bold italic, which was listed as a font of its own.
 
 ## New in 1.5
 
