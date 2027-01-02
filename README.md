@@ -2,7 +2,7 @@
 
 A small, fast reader for the **Kobo Libra 2**. It runs alongside Kobo's own software, which stays untouched: you start Glide from a menu, and leaving Glide brings Kobo's software back.
 
-![The library, a page, the settings and the sleep screen](screenshots/glide.png)
+![The library, reading stats with goals, the control centre and the sleep screen](screenshots/glide.png)
 
 **[Download the latest version](https://github.com/Zzareb/glide/releases/latest)**: `KoboRoot.tgz`
 
@@ -11,13 +11,13 @@ A small, fast reader for the **Kobo Libra 2**. It runs alongside Kobo's own soft
 - **Footnotes** open over the page, and dragging the slider shows a small picture of where you would land.
 - **Light:** brightness and warmth, by hand or following the clock, and a night mode.
 - **Your controls:** nine tap areas, swipes, page buttons, portrait or landscape.
-- **Your reading:** yearly stats and goal, a calendar, a to-read list, and a sleep screen that shows your day.
+- **Your reading:** goals for minutes a day, books a year and days in a row, a calendar, a to-read list, and a sleep screen that shows your day.
 - **Private:** everything stays on the Kobo. Wi-Fi and Bluetooth are off while Glide runs.
 - **Many formats:** EPUB, KEPUB, PDF, MOBI, FB2, comics, text and more.
 
-![A footnote, the page preview, text settings and the contents](screenshots/reading.png)
+![A page, the reading controls, text settings and the page preview](screenshots/reading.png)
 
-![All settings, night mode, reading stats and tap areas](screenshots/more.png)
+![Goals, the settings, the calendar and night mode](screenshots/more.png)
 
 The pictures come from the simulator, with example books and an invented reading history.
 
@@ -42,13 +42,13 @@ The file also contains NickelMenu 0.6.0 by Patrick Gaskin, unmodified.
 
 ## Update
 
-Leave Glide (Settings > Exit to Kobo), then install the new `KoboRoot.tgz` in the same way. Settings, reading positions and bookmarks are kept. To go back to an older version, install that one's file.
+Leave Glide (the sun button > Exit to Kobo), then install the new `KoboRoot.tgz` in the same way. Settings, reading positions and bookmarks are kept. To go back to an older version, install that one's file.
 
 If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.tgz` again, provided the version still starts with 4.
 
 ## Remove
 
-1. Settings > Exit to Kobo, and connect the Kobo to a computer.
+1. The sun button > Exit to Kobo, and connect the Kobo to a computer.
 2. Delete the folder `.adds/glide` and the file `.adds/nm/glide` on the drive. Reading positions and bookmarks made in Glide go with them; your books stay.
 3. To remove NickelMenu too, create an empty file named `uninstall` in `.adds/nm`, eject, and restart the Kobo.
 
@@ -57,31 +57,39 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 ### Reading
 
 - **Turn pages:** the buttons, a tap on the right or left side, or a swipe.
-- **Menu:** tap the middle or the top of the page. Contents, text, light and settings are there.
-- **Jump in the book:** drag the slider in the menu. Rest your finger to see a small picture of the page.
+- **Reading controls:** tap the middle or the top of the page. Contents, text, light and settings are at the bottom; X at the top left goes back to the library.
+- **Jump in the book:** drag the slider in the reading controls. The arrows beside it go to the next or previous chapter. Rest your finger to see a small picture of the page.
 - **Footnotes:** tap the number or star. The note opens over the page; tap outside it to close it.
 - **Bookmark:** tap the top right corner.
-- **Text:** menu > Text. "These settings for" chooses between all books and only this one. Tap the font's name to see all fonts with words from your page.
+- **Text:** tap Text in the reading controls. "All Books" and "This Book" choose what the settings apply to. All Fonts shows every font with words from your page; More has paragraphs, hyphenation and the book's own styles.
 - **Your own fonts:** put .ttf or .otf files in a folder named `fonts` on the drive.
 
-### Library
+### Library, To Read, Reading
 
-- **Books:** anything on the drive, in any folder: EPUB, KEPUB, PDF, MOBI, FB2, CBZ, CBR, CB7, CBT, TXT, Markdown, HTML, DOCX.
+The bar at the bottom switches between the library, your to-read list, your reading stats and the settings.
+
+- **Books:** anything on the drive, in any folder: EPUB, KEPUB, PDF, MOBI, FB2, CBZ, CBR, CB7, CBT, TXT, Markdown, HTML, DOCX. The book you read last is at the top. Swipe or press a page button for more books.
 - **Book details, delete:** hold a cover.
-- **To-read list:** the To read tab. Hold a cover to add a book, or type a title you don't have yet.
-- **Reading stats:** the bars icon. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
+- **To-read list:** hold a cover and tap "+ To Read", or tap + on the To Read page to type a title you don't have yet.
+- **Goals:** the three rings on the Reading page are minutes read today, books finished this year and days in a row. Tap them to set the goals, or to have none.
+- **Stats:** tap This Week for the year, hours by month and a calendar where each day fills its own ring. Tap Finished for time and pace of every book. A book counts as finished when you turn to its last page, or with Mark as Finished (hold its cover).
 - **Battery graph:** tap the battery.
+
+### Control centre
+
+The sun button, or Light while reading. Brightness, warmth, night mode, automatic light, rotation, page turns, and the buttons to sleep, power off and go back to Kobo's own software.
+
+- **Brightness and warmth:** slide up and down. All the way down switches the light off. While reading you can also slide a finger along the left edge of the page.
+- **Auto Light** follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before bedtime, which you choose under Settings > Display. The Libra 2 has no light sensor.
 
 ### Settings
 
-The settings page has brightness, warmth and the most used settings. Tap a tile to change it. Everything else is under **All settings**.
-
-- **Light:** drag the bars, or slide a finger up or down along the left edge of a page for brightness. Auto light follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before bedtime, which you choose under menu > Light. The Libra 2 has no light sensor.
-- **Page footer:** All settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
-- **Tap areas:** All settings > Tap areas. Nine areas; tap one to change what it does.
-- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; All settings > Sleep screen changes it to the book cover.
-- **Cover opens to:** "Book" goes straight to your page. "Sleep screen" stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
-- **Back to Kobo:** Exit to Kobo.
+- **White Background:** under Display. If the light greys look grainy on your screen, this draws thin outlines on white instead.
+- **Traces of earlier screens (ghosts):** Glide keeps track of how much each part of the screen has changed and clears it with a short blink: the whole screen while changing menus, or just the switch or slider you used. Page Turns > Clear Ghosts in Menus sets how often. Full Refresh does the same for book pages.
+- **Footer:** choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
+- **Tap Areas:** nine areas; tap one to change what it does.
+- **Sleep:** the power button or the cover. The sleep screen shows the date, your book, your goals and the battery; Sleep Screen changes it to the book cover.
+- **Opening the Cover Shows:** "Book" goes straight to your page. "Sleep Screen" stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
 
 ### Good to know
 
@@ -111,7 +119,7 @@ Simulator and tests (also needs qemu-user-static, busybox-static and root):
     SAN="-fsanitize=address,undefined" ./build.sh sim && mv out/glide-sim out/glide-asan
     ./build.sh fake && tests/run-all.sh /tmp/glide-test
 
-GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.6`, or create a release with that tag on GitHub. The file is added when the build has passed.
+GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v2.0`, or create a release with that tag on GitHub. The file is added when the build has passed.
 
 The tests use a simulator and an imitation of the Libra 2's hardware. They cannot judge how the real screen looks or how long the battery lasts.
 

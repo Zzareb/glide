@@ -1,7 +1,7 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
 #include <time.h>
-#define VERSION "1.6"
+#define VERSION "2.0"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -64,7 +64,9 @@ typedef struct {
 	int swap_buttons, tap[9], rotation, rtl;
 	int sleep_min, poweroff_h, sleep_cover, footer, foot[3];
 	int fit, crop, sort;
-	int goal;                                          // books a year, 0 = none
+	int plain;                                         // 1: white with outlines in place of greys
+	int deghost;                                       // blink worn parts of menus clean: 0 never, 1 when needed, 2 often
+	int goal, goal_min, goal_run;                      // books a year, minutes a day, days in a row; 0 = none
 	int cover_open;                                    // opening the cover: 0 = back to the book, 1 = the sleep screen stays
 	int sleep_screen;                                  // 0 dashboard, 1 cover
 	int day, day_secs, day_pages, streak;              // reading on the last day something was read
@@ -206,7 +208,7 @@ typedef struct { int w, h; uint8_t *px; } Canvas;
 extern Canvas C;                                // logical (rotated) screen
 typedef enum { IC_BACK, IC_SEARCH, IC_MARK, IC_MARKED, IC_LIST, IC_TEXT, IC_SUN, IC_GEAR,
 	IC_LEFT, IC_RIGHT, IC_CLOSE, IC_MOON, IC_POWER, IC_MINUS, IC_PLUS, IC_RETURN, IC_BOLT, IC_CHECK, IC_STATS, IC_UP,
-	IC_DROP, IC_CLOCK, IC_TURN, IC_ZAP, IC_FOOT, IC_BTN, IC_COVER, IC_DASH, IC_EXIT, IC_GRID, IC_PAGE, IC_BAT } Icon;
+	IC_DROP, IC_CLOCK, IC_TURN, IC_ZAP, IC_FOOT, IC_BTN, IC_COVER, IC_DASH, IC_EXIT, IC_GRID, IC_PAGE, IC_BAT, IC_BOOK, IC_CAL, IC_GOAL, IC_TRASH } Icon;
 void draw_init(void);
 void draw_target(uint8_t *px, int w, int h);
 void draw_fill(int x, int y, int w, int h, int g);
@@ -218,3 +220,7 @@ void draw_with(fz_font *f);          // text is drawn and measured in this font 
 int  text_width(const char *s, int size, bool bold);
 void draw_icon(Icon ic, int cx, int cy, int size, int g);
 void draw_image(const uint8_t *src, int sw, int sh, int x, int y);
+void draw_scaled(const uint8_t *src, int stride, int sw, int sh, int x, int y, int w, int h);
+void draw_corners(int x, int y, int w, int h, int r, int g);                 // rounds the corners of a picture on a page of grey g
+void draw_ring(int cx, int cy, int r, int lw, float f, int g, int track);    // f of the circle, clockwise from the top; track -1 = outlined
+void draw_level(int x, int y, int w, int h, int r, int from, int g);         // fills a rounded box below `from`; -1 swaps black and white there

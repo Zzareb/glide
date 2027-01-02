@@ -58,7 +58,7 @@ static const struct { const char *key; int *v; int def, lo, hi; } ints[] = {
 	{ "rotation", &S.rotation, 0, 0, 5 }, { "rtl", &S.rtl, 0, 0, 1 },
 	{ "sleep_min", &S.sleep_min, 10, 0, 60 }, { "poweroff_h", &S.poweroff_h, 48, 0, 168 }, { "sleep_cover", &S.sleep_cover, 1, 0, 1 }, { "footer", &S.footer, 1, 0, 1 },
 	{ "footer_left", &S.foot[0], 2, 0, 11 }, { "footer_middle", &S.foot[1], 1, 0, 11 }, { "footer_right", &S.foot[2], 11, 0, 11 },
-	{ "fit", &S.fit, 0, 0, 4 }, { "crop", &S.crop, 1, 0, 1 }, { "sort", &S.sort, 0, 0, 3 }, { "goal", &S.goal, 0, 0, 1000 }, { "sleep_screen", &S.sleep_screen, 0, 0, 1 }, { "cover_open", &S.cover_open, 0, 0, 1 },
+	{ "fit", &S.fit, 0, 0, 4 }, { "crop", &S.crop, 1, 0, 1 }, { "sort", &S.sort, 0, 0, 3 }, { "plain", &S.plain, 0, 0, 1 }, { "deghost", &S.deghost, 1, 0, 2 }, { "goal", &S.goal, 12, 0, 1000 }, { "goal_min", &S.goal_min, 30, 0, 1000 }, { "goal_run", &S.goal_run, 7, 0, 1000 }, { "sleep_screen", &S.sleep_screen, 0, 0, 1 }, { "cover_open", &S.cover_open, 0, 0, 1 },
 	{ "stat_day", &S.day, 0, 0, 1 << 20 }, { "stat_seconds", &S.day_secs, 0, 0, 86400 }, { "stat_pages", &S.day_pages, 0, 0, 1 << 20 }, { "stat_streak", &S.streak, 0, 0, 1 << 20 },
 };
 bool look_own; Look look_base;
@@ -73,17 +73,20 @@ void settings_load(void)
 {
 	char p[600], *buf, *save = NULL;
 	for (int i = 0; i < LEN(ints); i++) *ints[i].v = ints[i].def;
-	strcpy(S.font, "Literata");
+	strcpy(S.font, "Literata"); bool goals = false;
 	snprintf(p, sizeof p, "%s/data/settings.txt", app_dir);
 	if (!(buf = file_read(p, NULL))) return;
 	for (char *l = strtok_r(buf, "\n", &save); l; l = strtok_r(NULL, "\n", &save)) {
 		char *eq = strchr(l, '=');
 		if (!eq) continue;
 		*eq++ = 0;
+		if (!strcmp(l, "goal_min")) goals = true;
 		if (!strcmp(l, "font")) snprintf(S.font, sizeof S.font, "%s", eq);
 		for (int i = 0; i < LEN(ints); i++) if (!strcmp(l, ints[i].key)) *ints[i].v = CLAMPI(atoi(eq), ints[i].lo, ints[i].hi);
 	}
 	free(buf);
+	if (!goals && !S.goal) S.goal = 12;   // from before 2.0, when there was no circle to fill
+	if (S.sort == 3) S.sort = 0;          // the to-read list was a way of sorting
 }
 void settings_save(void)
 {

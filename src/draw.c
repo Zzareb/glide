@@ -91,7 +91,7 @@ void draw_round(int x, int y, int w, int h, int r, int fill, int stroke)
 	const float PI = 3.14159265f;
 	if (!begin(x - 3, y - 3, x + w + 3, y + h + 3)) return;
 	float X = x, Y = y, W = w, H = h, R = MINI(r, MINI(w, h) / 2);
-	if (stroke >= 0) { X += 1.5f; Y += 1.5f; W -= 3; H -= 3; }
+	if (stroke >= 0) { X += 1; Y += 1; W -= 2; H -= 2; }
 	fz_path *p = fz_new_path(ctx);
 	if (R < 1) fz_rectto(ctx, p, X, Y, X + W, Y + H);
 	else {
@@ -102,8 +102,23 @@ void draw_round(int x, int y, int w, int h, int r, int fill, int stroke)
 		fz_lineto(ctx, p, X + R, Y + H); arc(p, X + R, Y + H - R, R, PI / 2, PI, false);
 		fz_closepath(ctx, p);
 	}
-	path_paint(p, fill, stroke, 3);
+	path_paint(p, fill, stroke, 2);
 	end();
+}
+static void mix(int x, int y, float cover, int g)   // g < 0: the opposite of what is there
+{
+	if (x < 0 || y < 0 || x >= C.w || y >= C.h || cover <= 0) return;
+	uint8_t *p = &C.px[(size_t)y * C.w + x]; int to = g < 0 ? 255 - *p : g;
+	*p = (uint8_t)(*p + (to - *p) * fz_min(cover, 1) + 0.5f);
+}
+static float corner(int i, int j, int w, int h, int r)   // how much of this pixel lies inside the rounded box
+{
+	float a = fz_max(r - i - 0.5f, i + 0.5f - (w - r)), b = fz_max(r - j - 0.5f, j + 0.5f - (h - r));
+	return a <= 0 || b <= 0 ? 1 : fz_clamp(r - sqrtf(a * a + b * b) + 0.5f, 0, 1);
+}
+void draw_level(int x, int y, int w, int h, int r, int from, int g)
+{
+	for (int j = MAXI(0, from - y); j < h; j++) for (int i = 0; i < w; i++) mix(x + i, y + j, corner(i, j, w, h, r), g);
 }
 
 static fz_font *with;                 // draw text in this font instead of the interface's
@@ -194,6 +209,45 @@ void draw_image(const uint8_t *src, int sw, int sh, int x, int y)
 	}
 }
 
+void draw_scaled(const uint8_t *src, int stride, int sw, int sh, int x, int y, int w, int h)
+{
+	if (w <= 0 || h <= 0) return;
+	float kx = (float)sw / w, ky = (float)sh / h;
+	for (int j = MAXI(0, -y); j < h && y + j < C.h; j++) for (int i = MAXI(0, -x); i < w && x + i < C.w; i++) {
+		int v;
+		if (kx <= 1 && ky <= 1) {   // larger: blend the four nearest
+			float u = fz_clamp((i + 0.5f) * kx - 0.5f, 0, sw - 1), t = fz_clamp((j + 0.5f) * ky - 0.5f, 0, sh - 1);
+			int a = (int)u, b = (int)t, a1 = MINI(a + 1, sw - 1), b1 = MINI(b + 1, sh - 1); float fu = u - a, ft = t - b;
+			v = (int)((src[(size_t)b * stride + a] * (1 - fu) + src[(size_t)b * stride + a1] * fu) * (1 - ft) + (src[(size_t)b1 * stride + a] * (1 - fu) + src[(size_t)b1 * stride + a1] * fu) * ft + 0.5f);
+		} else {   // smaller: average
+			int a = MINI(sw - 1, (int)(i * kx)), b = CLAMPI((int)((i + 1) * kx + 0.5f), a + 1, sw), c = MINI(sh - 1, (int)(j * ky)), e = CLAMPI((int)((j + 1) * ky + 0.5f), c + 1, sh), sum = 0;
+			for (int q = c; q < e; q++) for (int p = a; p < b; p++) sum += src[(size_t)q * stride + p];
+			v = sum / ((b - a) * (e - c));
+		}
+		C.px[(size_t)(y + j) * C.w + x + i] = (uint8_t)v;
+	}
+}
+void draw_corners(int x, int y, int w, int h, int r, int g)
+{
+	for (int j = 0; j < h; j++) { if (j == r && h > 2 * r) j = h - r; for (int i = 0; i < w; i++) { if (i == r && w > 2 * r) i = w - r; mix(x + i, y + j, 1 - corner(i, j, w, h, r), g); } }
+}
+void draw_ring(int cx, int cy, int r, int lw, float f, int g, int track)
+{
+	const float PI = 3.14159265f; int e = r + lw / 2 + 2;
+	if (!begin(cx - e, cy - e, cx + e, cy + e)) return;
+	fz_path *p = fz_new_path(ctx);
+	if (track >= 0) { arc(p, cx, cy, r, 0, 2 * PI, true); fz_closepath(ctx, p); path_paint(p, -1, track, lw); }
+	else {
+	arc(p, cx, cy, r + lw / 2.f, 0, 2 * PI, true); fz_closepath(ctx, p); arc(p, cx, cy, r - lw / 2.f, 0, 2 * PI, true); fz_closepath(ctx, p);
+	path_paint(p, -1, 77, 2);
+	}
+	if (f > 0) {
+		p = fz_new_path(ctx);
+		arc(p, cx, cy, r, -PI / 2, -PI / 2 + 2 * PI * fz_min(f, 1), true); path_paint(p, -1, g, lw);
+	}
+	end();
+}
+
 // Icons live on a 24x24 grid.
 #define M(a, b) fz_moveto(ctx, p, X + (a) * k, Y + (b) * k)
 #define L(a, b) fz_lineto(ctx, p, X + (a) * k, Y + (b) * k)
@@ -249,6 +303,11 @@ void draw_icon(Icon ic, int cx, int cy, int size, int g)
 	case IC_GRID: M(4, 4); L(20, 4); L(20, 20); L(4, 20); fz_closepath(ctx, p); M(4, 9.3f); L(20, 9.3f); M(4, 14.7f); L(20, 14.7f); M(9.3f, 4); L(9.3f, 20); M(14.7f, 4); L(14.7f, 20); break;
 	case IC_PAGE: M(5.5f, 3); L(14, 3); L(18.5f, 7.5f); L(18.5f, 21); L(5.5f, 21); fz_closepath(ctx, p); M(9, 12); L(15, 12); M(9, 16); L(15, 16); break;
 	case IC_BAT: M(2.5f, 7.5f); L(18.5f, 7.5f); L(18.5f, 16.5f); L(2.5f, 16.5f); fz_closepath(ctx, p); M(21.5f, 10.5f); L(21.5f, 13.5f); M(6.5f, 11); L(6.5f, 13); M(9.5f, 11); L(9.5f, 13); break;
+	case IC_BOOK: M(12, 6.5f); fz_curveto(ctx, p, X + 9.5f * k, Y + 4.8f * k, X + 6.5f * k, Y + 4.5f * k, X + 3.5f * k, Y + 4.5f * k); L(3.5f, 18.5f); fz_curveto(ctx, p, X + 6.5f * k, Y + 18.5f * k, X + 9.5f * k, Y + 18.8f * k, X + 12 * k, Y + 20.5f * k);
+		fz_curveto(ctx, p, X + 14.5f * k, Y + 18.8f * k, X + 17.5f * k, Y + 18.5f * k, X + 20.5f * k, Y + 18.5f * k); L(20.5f, 4.5f); fz_curveto(ctx, p, X + 17.5f * k, Y + 4.5f * k, X + 14.5f * k, Y + 4.8f * k, X + 12 * k, Y + 6.5f * k); L(12, 20.5f); break;
+	case IC_CAL: M(4, 5.5f); L(20, 5.5f); L(20, 20); L(4, 20); fz_closepath(ctx, p); M(4, 10); L(20, 10); M(8.5f, 3); L(8.5f, 7); M(15.5f, 3); L(15.5f, 7); break;
+	case IC_GOAL: arc(p, X + 12 * k, Y + 12 * k, 9 * k, 0, 2 * PI, true); arc(p, X + 12 * k, Y + 12 * k, 4.2f * k, 0, 2 * PI, true); break;
+	case IC_TRASH: M(4, 6.5f); L(20, 6.5f); M(9, 6.5f); L(9, 3.5f); L(15, 3.5f); L(15, 6.5f); M(6, 6.5f); L(7, 20.5f); L(17, 20.5f); L(18, 6.5f); break;
 	default: break;
 	}
 	path_paint(p, fill, g, MAXI(3, size / 13));
