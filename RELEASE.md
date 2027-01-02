@@ -4,8 +4,10 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 ## New in 2.0.1
 
-- Changing screens in the menus: the old screen is wiped to white and the new one appears on it. No more negative of the new screen, and no traces of the old one. When traces have built up, the wipe goes through black. Settings > Page Turns > Clear Ghosts in Menus: When Needed, Every Screen or Never.
+- White with thin outlines is now the standard look. On a real Libra 2 the light greys made every change of screen slow and restless; white changes directly, like turning a page. The greys are still there: Settings > Display > White Background. Choose again after this update if you want them.
+- With greys, the old screen is first wiped to white. In both looks the screen is wiped through black once traces have built up: Settings > Page Turns > Clear Ghosts in Menus: When Needed, Every Screen or Never.
 - Going to sleep, waking up, and opening and closing a book work the same way, so the cover and the page no longer shine through each other.
+- Fixed: the moon icon had a stray line at its tip.
 
 ## New in 2.0
 

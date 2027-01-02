@@ -281,8 +281,10 @@ void draw_icon(Icon ic, int cx, int cy, int size, int g)
 		M(3, 7); L(11.5f, 7); M(17.5f, 7); L(21, 7); arc(p, X + 14.5f * k, Y + 7 * k, 3 * k, 0, 2 * PI, true);
 		M(3, 17); L(6.5f, 17); M(12.5f, 17); L(21, 17); arc(p, X + 9.5f * k, Y + 17 * k, 3 * k, 0, 2 * PI, true);
 		break;
-	case IC_MOON: arc(p, X + 12 * k, Y + 12 * k, 8.5f * k, -0.25f * PI - 1.1f + 2 * PI, -0.25f * PI + 1.1f, true);
-		arc(p, X + 16.2f * k, Y + 7.8f * k, 7.62f * k, 0.30f, PI + 1.27f, false); break;
+	case IC_MOON: {   // a circle with another cut out of it towards the top right; both arcs end where the circles cross
+		const float R = 8.5f, D = 5.8f, r = 7, c = (R * R + D * D - r * r) / (2 * R * D), t = acosf(c), u = atan2f(R * sinf(t), R * c - D), x = 11.6f, y = 12.4f, q = -PI / 4;
+		arc(p, X + x * k, Y + y * k, R * k, q + t, q - t + 2 * PI, true);
+		arc(p, X + (x + D * 0.70711f) * k, Y + (y - D * 0.70711f) * k, r * k, q - u + 2 * PI, q + u, false); fz_closepath(ctx, p); break; }
 	case IC_POWER: arc(p, X + 12 * k, Y + 13 * k, 8 * k, -PI / 2 + 0.7f, 1.5f * PI - 0.7f, true); M(12, 3); L(12, 12); break;
 	case IC_MINUS: M(6, 12); L(18, 12); break;
 	case IC_PLUS: M(6, 12); L(18, 12); M(12, 6); L(12, 18); break;

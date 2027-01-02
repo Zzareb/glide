@@ -87,7 +87,7 @@ static bool row_span(int y, int *a, int *b)
 // switch are blinked clean on their own.  Turning the pages of a book follows the reader's own settings.
 enum { PATCH = 16, PW = PANEL_W / PATCH, PH = PANEL_H / PATCH };
 static float worn[PH][PW]; static bool spot[PH][PW], spots, moving; static int64_t worn_at;   // spot: due, and changed while its screen stayed; moving: to another screen
-static float worn_max(void) { return S.deghost == 2 ? 1 : 2; }
+static float worn_max(void) { return S.deghost == 2 ? 1 : S.plain ? 3 : 2; }   // white menus leave less behind
 static bool erase;   // empty what is going to change first
 static bool fresh;   // the panel is empty, see slate()
 static void wear(Refresh m)   // before `shown` is brought up to date
@@ -109,7 +109,7 @@ static bool worn_out(void)   // enough of the panel to be worth a full blink
 {
 	int n = 0;
 	for (int j = 0; j < PH; j++) for (int i = 0; i < PW; i++) n += worn[j][i] >= worn_max();
-	return S.deghost && n > PW * PH / 16;
+	return S.deghost && n > PW * PH / (S.plain ? 8 : 16);
 }
 static void clean_spots(void)
 {
@@ -1311,7 +1311,7 @@ static void draw_sub(void)
 {
 	static const char *const nm[] = { "Display", "Page Turns", "Sleep", "Footer" };
 	static const struct { const Row *r; int n; const char *hint; } list[] = {
-		{ r_light, LEN(r_light), "Auto Light warms the screen in the three hours before bedtime. Both also dims it. Warmth is then the evening value. White Background draws outlines in place of greys." },
+		{ r_light, LEN(r_light), "Auto Light warms the screen in the three hours before bedtime. Both also dims it. Warmth is then the evening value. White Background is quick and smooth. Without it menus have softer greys, but changing screens takes longer." },
 		{ r_turn, LEN(r_turn), "Fast turns pages quickest. Crisp leaves the least behind. A full refresh blinks once and clears the screen. Clear Ghosts turns menus black for a moment before the next screen: once traces have built up, or every time." },
 		{ r_sleep, LEN(r_sleep), "Asleep, the battery lasts for weeks. Powered off, it uses nothing, but starting takes longer." },
 		{ r_foot, LEN(r_foot), "PDF and comic pages use the whole screen and have no footer." } };
@@ -1879,7 +1879,7 @@ static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0
 		draw_text(0, C.h - 71, C.w, line, 32, true, AL_C, 0);
 	}
 	bool night = S.night; S.night = 0;
-	bool deep = S.deghost && now == since;   // this picture stays for hours; not for the new date at midnight
+	bool deep = now == since;   // this picture stays for hours; not for the new date at midnight
 	if (deep) slate(true);
 	present(deep ? RF_TEXT : RF_FULL);
 	S.night = night;
@@ -1992,14 +1992,14 @@ static void do_sleep(const char *why)
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();
-	if (S.deghost) slate(true);   // the panel works on this while the page is prepared
+	slate(true);   // the panel works on this while the page is prepared
 	bat_note(time(NULL), 's');   // the clock has just been put right
 	logmsg("awake after %ld min, battery %d%%, suspended %d times, refused %d", slept / 60, plat_battery(NULL), naps, refused);
 	apply_light();
 	drop_gesture();
 	last_input = page_since = now_ms();
 	nap_at = cover_shut && S.sleep_cover ? last_input + 30000 : 0;
-	redraw(fresh ? RF_TEXT : RF_FULL);
+	redraw(RF_TEXT);
 }
 
 // ---------------------------------------------------------------- drawing and idle work
@@ -2010,7 +2010,8 @@ static void draw(void)
 	dirty = false; want_mode = RF_FAST; nz = 0;
 	moving = scr != drawn_scr || dlg.on != drawn_dlg || (m == RF_TEXT && scr != SC_READ);   // the last: another page of a list
 	bool whole = m == RF_FULL ? scr != SC_READ || drawn_scr != SC_READ : scr != drawn_scr && !(on_page(scr) && on_page(drawn_scr));
-	if (S.deghost && whole && !fresh) slate(S.deghost == 2 || m == RF_FULL || worn_out());   // the panel works on this while the screen is drawn
+	bool deep = m == RF_FULL || S.deghost == 2 || worn_out();   // opening and closing a book count as RF_FULL
+	if (whole && !fresh && (deep || (S.deghost && !S.plain))) slate(deep);   // the panel works on this while the screen is drawn.  White on white needs no emptying, as when turning a page
 	switch (scr) {
 	case SC_LIB: draw_library(); break;
 	case SC_READ: draw_page(); break;
@@ -2038,9 +2039,9 @@ static void draw(void)
 	if (dlg.on) draw_dialog();
 	drawn_min = time(NULL) / 60;
 	if (fresh) m = RF_TEXT;
-	else if (S.deghost && moving && m != RF_FAST && m != RF_FULL) {
+	else if ((S.deghost || S.plain) && moving && m != RF_FAST && m != RF_FULL) {
 		bool paper = scr != SC_SHEET && drawn_scr != SC_SHEET && on_page(scr) && on_page(drawn_scr) && dlg.on == drawn_dlg;   // black on white before and after: like turning a page
-		erase = !paper && !(scr == SC_SHEET && drawn_scr == SC_SHEET);   // nor at every step of the text size
+		erase = !S.plain && !paper && !(scr == SC_SHEET && drawn_scr == SC_SHEET);   // nor at every step of the text size
 		if (m == RF_UI) m = RF_TEXT;
 	}
 	renumbered = false; drawn_scr = scr; drawn_dlg = dlg.on; drawn_rot = rot;
