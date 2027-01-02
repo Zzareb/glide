@@ -1,7 +1,7 @@
 // Glide - a small, fast e-reader for the Kobo Libra 2.   License: AGPL-3.0-or-later
 #pragma once
 #include <time.h>
-#define VERSION "1.5"
+#define VERSION "1.6"
 #include <mupdf/fitz.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -72,6 +72,11 @@ typedef struct {
 extern Settings S;
 void settings_load(void);
 void settings_save(void);
+// How pages look.  A book can have its own; S then holds the book's values and look_base the usual ones, which are what settings_save() writes.
+typedef struct { int v[12]; char font[64]; } Look;
+extern bool look_own; extern Look look_base;
+void look_get(Look *l);
+void look_set(const Look *l);
 
 // ---------------------------------------------------------------- saved data
 typedef struct { int ch; float frac; char anchor[40]; char text[96]; } Mark;
@@ -83,6 +88,7 @@ typedef struct {
 	float sec_per_page;
 	uint32_t layout_key;     // page counts below belong to this layout
 	int *counts, ncounts;
+	bool own, has_look; Look look;   // has_look without own: switched off, but remembered
 } BookState;
 uint64_t hash64(const char *s);
 void state_load(const char *path, BookState *st);
@@ -183,6 +189,9 @@ void book_load_toc(Book *b);
 View book_toc_view(Book *b, TocItem *t);
 const char *book_section(Book *b, View v);
 bool book_link_at(Book *b, View v, int x, int y, View *dest);
+typedef struct { View v; int y0, y1; } Strip;    // part of a page, full width, in pixels
+// The note a short reference such as a raised 3 or [3] points to: number of strips, 0 = no such link here.  *more: it did not fit in maxh.
+int  book_note_at(Book *b, View v, int x, int y, int maxh, Strip s[2], View *dest, bool *more);
 typedef struct { View v; char text[140]; } Hit;
 int  book_search_page(Book *b, View v, const char *needle, Hit *hits, int max);
 
@@ -195,7 +204,8 @@ void fonts_install(void);
 typedef struct { int w, h; uint8_t *px; } Canvas;
 extern Canvas C;                                // logical (rotated) screen
 typedef enum { IC_BACK, IC_SEARCH, IC_MARK, IC_MARKED, IC_LIST, IC_TEXT, IC_SUN, IC_GEAR,
-	IC_LEFT, IC_RIGHT, IC_CLOSE, IC_MOON, IC_POWER, IC_MINUS, IC_PLUS, IC_RETURN, IC_BOLT, IC_CHECK, IC_STATS, IC_UP } Icon;
+	IC_LEFT, IC_RIGHT, IC_CLOSE, IC_MOON, IC_POWER, IC_MINUS, IC_PLUS, IC_RETURN, IC_BOLT, IC_CHECK, IC_STATS, IC_UP,
+	IC_DROP, IC_CLOCK, IC_TURN, IC_ZAP, IC_FOOT, IC_BTN, IC_COVER, IC_DASH, IC_EXIT, IC_GRID, IC_PAGE, IC_BAT } Icon;
 void draw_init(void);
 void draw_target(uint8_t *px, int w, int h);
 void draw_fill(int x, int y, int w, int h, int g);

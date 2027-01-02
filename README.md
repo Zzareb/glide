@@ -42,14 +42,17 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 - **Turn pages:** the buttons, a tap on the right or left side, or a swipe.
 - **Menu:** tap the middle or the top of the page. Contents, text, light and settings are there.
 - **Bookmark:** tap the top right corner.
+- **Footnotes:** tap the number or star. The note opens over the page; tap outside it to close it.
+- **Jump in the book:** drag the slider in the menu. Rest your finger to see a small picture of the page.
+- **Text settings for one book:** menu > Text > These settings for > This book.
 - **Brightness:** slide a finger up or down along the left edge.
 - **Book details, delete:** hold a cover in the library.
-- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > Sleep screen changes it to the book cover. With Settings > Opening the cover shows > Sleep screen, it stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
+- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > All settings > Sleep screen changes it to the book cover. With Settings > Cover opens to > Sleep screen, it stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
 - **Reading stats:** the bars icon in the library. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
 - **To-read list:** the To read tab in the library. Hold a cover to add a book, or type a title you don't have yet.
 - **Battery graph:** tap the battery in the library.
-- **Tap areas:** Settings > Tap areas. Nine areas; tap one to change what it does.
-- **Footer:** Settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
+- **Tap areas:** Settings > All settings > Tap areas. Nine areas; tap one to change what it does.
+- **Footer:** Settings > All settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
 - **Light:** brightness and warmth by hand, or Auto light, which follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before the bedtime you choose. The Libra 2 has no light sensor.
 - **Back to Kobo:** Settings > Exit to Kobo.
 - **Books:** anything on the drive, in any folder: EPUB, KEPUB, PDF, MOBI, FB2, CBZ, CBR, CB7, CBT, TXT, Markdown, HTML, DOCX.

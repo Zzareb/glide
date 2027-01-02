@@ -2,7 +2,7 @@
 # Every test, on a generated library.  usage: run-all.sh WORKDIR     Build first: see .github/workflows/build.yml
 # Needs out/glide-asan and out/glide-fake, python3, qemu-user-static, busybox-static and root (for the launcher test).
 cd "$(dirname "$0")/.."; W=$(mkdir -p "$1" && cd "$1" && pwd); rm -rf "$W"/{lib,one,out}; mkdir -p "$W"/{lib,one,out}; SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
-python3 tests/make-test-library.py "$W/lib"; cp "$W/lib/The Harbour.epub" "$W/one/harbour.epub"
+python3 tests/make-test-library.py "$W/lib"; python3 tests/make-notes-book.py "$W/lib/Notes.epub"; cp "$W/lib/The Harbour.epub" "$W/one/harbour.epub"
 app() { mkdir -p "$W/$1/data"; ln -sfn "$PWD/fonts" "$W/$1/fonts"; }
 bad() { grep -m1 'SUMMARY\|runtime error\|BAD RECT\|OVERLAP' "$1"; }
 monkey() { # seed

@@ -51,4 +51,17 @@ pk pk0 0 'wait 800'; ok "opening the cover wakes it" 'grep -q "awake after" $D/l
 pk pk1 1 'wait 5000' "shot $W/pk1/p.png" 'wait 60000'; ok "or leaves the sleep screen and sleeps again" '[ "$(grep -o "^light [0-9]*\|^suspend" $D/log | uniq | tr "\n" ,)" = "light 20,light 0,suspend,light 20,light 0,suspend,light 20," ]'
 pk pk2 1 'wait 3000' 'tap 600 800' 'wait 800' 'wait 20000' 'next' 'wait 500'; ok "until a tap" 'grep -q "refresh.*" $D/log && awk "/after .tap 600 800/{t=1} /awake after/{a=1} END{exit !(a)}" $D/log && [ $(grep -c "sleep (" $D/log) = 1 ]'
 pk pk3 1 'wait 3000' 'cover close' 'wait 20000' 'cover open' 'wait 2000' next 'wait 800'; ok "closing the cover again just sleeps" '[ $(grep -c "sleep (" $D/log) = 1 ] && [ $(grep -c "awake after" $D/log) = 1 ]'
+nb() { fresh $1; python3 "$(dirname "$0")/make-notes-book.py" $D/books/a.epub; shift; (echo "$O"; printf '%s\n' "$@" quit) | run; }
+nb note1 'tap 1084 203' 'wait 900' "shot $W/note1/n.png" next 'wait 900' 'tap 598 557' 'wait 900' 'tap 600 200' 'wait 900' 'tap 891 1197' 'wait 900' 'tap 950 1600' 'wait 900'; ok "footnotes open over the page, which stays where it is" 'pos | grep -q "^0	0\.0*	" && [ $(grep -c "after .wait 900.* refresh\|after .tap.* refresh\|after .next.* refresh" $D/log) -ge 6 ]'
+nb note2 'tap 1084 203' 'wait 900' 'tap 300 1600' 'wait 1500'; ok "Go to the note goes there" 'pos | grep -q "^1	"'
+nb note3 'tap 290 1359' 'wait 1500'; ok "an ordinary link still jumps" 'pos | grep -q "^1	"'
+nb note4 'tap 290 1359' 'wait 1500' 'tap 70 299' 'wait 1500'; ok "and so does the way back from a note" 'pos | grep -q "^0	"'
+LK="tap 632 840
+wait 900
+tap 470 1550
+wait 900"
+fresh look; (echo "$O"; echo "$LK"; printf '%s\n' 'tap 1030 653' 'wait 900' 'tap 1149 843' 'wait 900' 'tap 600 300' 'wait 900' quit) | run; ok "a book keeps its own text settings" 'grep -q "^look=1 110 " $D/app/data/books/* && grep -q "^font_size=105" $D/app/data/settings.txt'
+(echo "$O"; echo next; echo 'wait 1500'; echo "$LK"; printf '%s\n' "shot $D/own.png" 'tap 600 300' 'wait 900' 'tap 632 840' 'wait 900' 'tap 80 75' 'wait 1500' quit) | run; ok "also after opening it again, and other books do not get them" 'grep -q "^look=1 110 " $D/app/data/books/* && grep -q "^font_size=105" $D/app/data/settings.txt'
+(echo "$O"; echo "$LK"; printf '%s\n' 'tap 700 653' 'wait 900' 'tap 1149 843' 'wait 900' 'tap 600 300' 'wait 4000' quit) | run; ok "back to the settings for all books" 'grep -q "^look=0 110 " $D/app/data/books/* && grep -q "^font_size=110" $D/app/data/settings.txt'
+fresh prev; (echo "$O"; printf '%s\n' 'tap 632 840' 'wait 1000' 'down 300 1400' 'wait 100' 'move 700 1400' 'wait 200' 'wait 1500' "shot $D/p.png" 'up 700 1400' 'wait 1500' quit) | run; ok "dragging the slider shows the page and goes there ($(pos))" '[ "$(pos | cut -f1)" -ge 1 ] && grep -q "after .wait [0-9]*.. refresh UI" $D/log'
 [ $fails = 0 ] && echo "ALL PASSED"; exit $fails

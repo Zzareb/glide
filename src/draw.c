@@ -234,6 +234,18 @@ void draw_icon(Icon ic, int cx, int cy, int size, int g)
 	case IC_CHECK: M(5, 12.5f); L(10, 17.5f); L(19, 7); break;
 	case IC_STATS: M(4, 20); L(20, 20); M(7, 16); L(7, 12); M(12, 16); L(12, 5); M(17, 16); L(17, 9); break;
 	case IC_UP: M(5, 15); L(12, 8); L(19, 15); break;
+	case IC_DROP: M(12, 3); fz_curveto(ctx, p, X + 16 * k, Y + 8 * k, X + 18 * k, Y + 10.5f * k, X + 18 * k, Y + 14 * k); arc(p, X + 12 * k, Y + 14 * k, 6 * k, 0, PI, false); fz_curveto(ctx, p, X + 6 * k, Y + 10.5f * k, X + 8 * k, Y + 8 * k, X + 12 * k, Y + 3 * k); fz_closepath(ctx, p); break;
+	case IC_CLOCK: arc(p, X + 12 * k, Y + 12 * k, 9 * k, 0, 2 * PI, true); M(12, 7); L(12, 12); L(15.5f, 14); break;
+	case IC_TURN: M(7.5f, 3); L(16.5f, 3); L(16.5f, 21); L(7.5f, 21); fz_closepath(ctx, p); M(3.5f, 9); L(3.5f, 15); M(20.5f, 9); L(20.5f, 15); break;
+	case IC_ZAP: M(13, 3); L(6, 13); L(12, 13); L(11, 21); L(18, 10); L(12, 10); fz_closepath(ctx, p); break;
+	case IC_FOOT: M(5, 3); L(19, 3); L(19, 21); L(5, 21); fz_closepath(ctx, p); M(8.5f, 17); L(15.5f, 17); break;
+	case IC_BTN: M(5, 3); L(19, 3); L(19, 21); L(5, 21); fz_closepath(ctx, p); M(15.5f, 8); L(15.5f, 11); M(15.5f, 14); L(15.5f, 17); break;
+	case IC_COVER: M(4, 4); L(11, 4); L(11, 20); L(4, 20); fz_closepath(ctx, p); M(11, 4); L(19, 6); L(19, 22); L(11, 20); break;
+	case IC_DASH: M(4, 4); L(20, 4); L(20, 10); L(4, 10); fz_closepath(ctx, p); M(4, 14); L(10.5f, 14); L(10.5f, 20); L(4, 20); fz_closepath(ctx, p); M(14, 14); L(20, 14); L(20, 20); L(14, 20); fz_closepath(ctx, p); break;
+	case IC_EXIT: M(10, 4); L(4.5f, 4); L(4.5f, 20); L(10, 20); M(15, 8); L(19.5f, 12); L(15, 16); M(19, 12); L(9.5f, 12); break;
+	case IC_GRID: M(4, 4); L(20, 4); L(20, 20); L(4, 20); fz_closepath(ctx, p); M(4, 9.3f); L(20, 9.3f); M(4, 14.7f); L(20, 14.7f); M(9.3f, 4); L(9.3f, 20); M(14.7f, 4); L(14.7f, 20); break;
+	case IC_PAGE: M(5.5f, 3); L(14, 3); L(18.5f, 7.5f); L(18.5f, 21); L(5.5f, 21); fz_closepath(ctx, p); M(9, 12); L(15, 12); M(9, 16); L(15, 16); break;
+	case IC_BAT: M(2.5f, 7.5f); L(18.5f, 7.5f); L(18.5f, 16.5f); L(2.5f, 16.5f); fz_closepath(ctx, p); M(21.5f, 10.5f); L(21.5f, 13.5f); M(6.5f, 11); L(6.5f, 13); M(9.5f, 11); L(9.5f, 13); break;
 	default: break;
 	}
 	path_paint(p, fill, g, MAXI(3, size / 13));

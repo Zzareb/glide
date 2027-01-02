@@ -61,6 +61,14 @@ static const struct { const char *key; int *v; int def, lo, hi; } ints[] = {
 	{ "fit", &S.fit, 0, 0, 4 }, { "crop", &S.crop, 1, 0, 1 }, { "sort", &S.sort, 0, 0, 3 }, { "goal", &S.goal, 0, 0, 1000 }, { "sleep_screen", &S.sleep_screen, 0, 0, 1 }, { "cover_open", &S.cover_open, 0, 0, 1 },
 	{ "stat_day", &S.day, 0, 0, 1 << 20 }, { "stat_seconds", &S.day_secs, 0, 0, 86400 }, { "stat_pages", &S.day_pages, 0, 0, 1 << 20 }, { "stat_streak", &S.streak, 0, 0, 1 << 20 },
 };
+bool look_own; Look look_base;
+static int *const look_v[12] = { &S.font_size, &S.line_height, &S.margin, &S.margin_v, &S.align, &S.hyphens, &S.weight, &S.book_css, &S.para_gap, &S.fit, &S.crop, &S.rtl };   // saved in this order
+void look_get(Look *l) { for (int i = 0; i < LEN(look_v); i++) l->v[i] = *look_v[i]; memcpy(l->font, S.font, sizeof l->font); }
+void look_set(const Look *l)
+{
+	for (int i = 0; i < LEN(look_v); i++) for (int k = 0; k < LEN(ints); k++) if (ints[k].v == look_v[i]) *look_v[i] = CLAMPI(l->v[i], ints[k].lo, ints[k].hi);
+	memcpy(S.font, l->font, sizeof S.font);
+}
 void settings_load(void)
 {
 	char p[600], *buf, *save = NULL;
@@ -80,9 +88,11 @@ void settings_load(void)
 void settings_save(void)
 {
 	static char last[2048];
-	char p[600], buf[2048];
+	char p[600], buf[2048]; Look book;
+	if (look_own) { look_get(&book); look_set(&look_base); }   // only the usual look belongs in this file
 	int n = snprintf(buf, sizeof buf, "font=%s\n", S.font);
 	for (int i = 0; i < LEN(ints); i++) n += snprintf(buf + n, sizeof buf - n, "%s=%d\n", ints[i].key, *ints[i].v);
+	if (look_own) look_set(&book);
 	if (!strcmp(buf, last)) return;
 	snprintf(p, sizeof p, "%s/data/settings.txt", app_dir);
 	if (file_write_atomic(p, buf, n)) strcpy(last, buf);
@@ -113,6 +123,14 @@ void state_load(const char *path, BookState *st)
 		if (!strncmp(l, "pos=", 4)) parse_mark(l + 4, &st->pos);
 		else if (!strncmp(l, "mark=", 5) && st->nmarks < MAX_MARKS) parse_mark(l + 5, &st->marks[st->nmarks++]);
 		else if (!strncmp(l, "pace=", 5)) { st->sec_per_page = atof(l + 5); if (!(st->sec_per_page >= 3 && st->sec_per_page <= 600)) st->sec_per_page = 45; }
+		else if (!strncmp(l, "look=", 5)) {   // in use, 12 values \t font
+			char *q = l + 5, *f = strchr(l, '\t'), *e; int i;
+			if (!f) continue;
+			*f++ = 0; st->own = strtol(q, &q, 10) == 1;
+			for (i = 0; i < LEN(st->look.v); i++, q = e) { st->look.v[i] = (int)strtol(q, &e, 10); if (e == q) break; }
+			st->has_look = i == LEN(st->look.v); st->own = st->own && st->has_look;
+			snprintf(st->look.font, sizeof st->look.font, "%s", f);
+		}
 		else if (!strncmp(l, "pages=", 6)) {
 			char *q = l + 6;
 			st->layout_key = strtoul(q, &q, 16);
@@ -140,6 +158,7 @@ void state_save(const char *path, const BookState *st)
 	fprintf(f, "book=%s\npace=%.1f\n", path, st->sec_per_page);
 	clean(f, &st->pos, "pos");
 	for (int i = 0; i < st->nmarks; i++) clean(f, &st->marks[i], "mark");
+	if (st->has_look) { fprintf(f, "look=%d", st->own); for (int i = 0; i < LEN(st->look.v); i++) fprintf(f, " %d", st->look.v[i]); fprintf(f, "\t%s\n", st->look.font); }
 	if (st->ncounts) { fprintf(f, "pages=%x %d", st->layout_key, st->ncounts); for (int i = 0; i < st->ncounts; i++) fprintf(f, " %d", st->counts[i]); fputc('\n', f); }
 	fclose(f);
 	data_path(p, sizeof p, "books", path, "txt");

@@ -584,6 +584,119 @@ bool book_link_at(Book *b, View v, int x, int y, View *dest)
 	return hit;
 }
 
+// ---------------------------------------------------------------- footnotes
+typedef struct { float x0, x1, y0, y1; bool link; int first; } TextRow;   // one line of text; link: it starts with a link
+enum { MAX_ROWS = 160 };
+static int row_cmp(const void *a, const void *b) { float d = ((const TextRow *)a)->y0 - ((const TextRow *)b)->y0; return d < 0 ? -1 : d > 0; }
+static int text_rows(fz_stext_page *st, fz_link *links, TextRow *r)
+{
+	int n = 0;
+	for (fz_stext_block *bl = st->first_block; bl; bl = bl->next) {
+		if (bl->type != FZ_STEXT_BLOCK_TEXT) continue;
+		for (fz_stext_line *l = bl->u.t.first_line; l; l = l->next) {
+			fz_stext_char *c = l->first_char;
+			while (c && (c->c <= 32 || c->c == 0xA0)) c = c->next;
+			if (!c) continue;
+			float x0 = fz_rect_from_quad(c->quad).x0; fz_rect q = l->bbox; int i;
+			for (i = 0; i < n; i++) {   // raised numbers are lines of their own: join them to the text beside them
+				float o = fz_min(q.y1, r[i].y1) - fz_max(q.y0, r[i].y0);
+				if (o > 0.45f * fz_min(q.y1 - q.y0, r[i].y1 - r[i].y0)) break;
+			}
+			if (i == n) { if (n == MAX_ROWS) return n; r[n++] = (TextRow){ x0, q.x1, q.y0, q.y1, false, c->c }; continue; }
+			if (x0 < r[i].x0) { r[i].x0 = x0; r[i].first = c->c; }
+			r[i].x1 = fz_max(r[i].x1, q.x1); r[i].y0 = fz_min(r[i].y0, q.y0); r[i].y1 = fz_max(r[i].y1, q.y1);
+		}
+	}
+	qsort(r, n, sizeof *r, row_cmp);
+	for (int i = 0; i < n; i++) for (fz_link *l = links; l; l = l->next)
+		if (l->rect.x0 < r[i].x0 + 2 && l->rect.x1 > r[i].x0 && l->rect.y0 < r[i].y1 && l->rect.y1 > r[i].y0 && (l->rect.y0 + l->rect.y1) / 2 > r[i].y0 && (l->rect.y0 + l->rect.y1) / 2 < r[i].y1) r[i].link = true;
+	return n;
+}
+static bool sign(int c) { return c == '*' || c == 0x2020 || c == 0x2021 || c == 0xA7 || c == 0xB6 || c == 0xB9 || c == 0xB2 || c == 0xB3 || (c >= 0x2070 && c <= 0x2079); }
+static bool opens_note(const TextRow *r) { return r->link || r->first == '[' || (r->first >= '0' && r->first <= '9') || sign(r->first); }
+// Is this link a reference to a note?  Its text is a number, a sign, one letter or something short in brackets, and it stands in running text:
+// a number that opens a paragraph is the way back from a note, or an entry of a contents page.
+static bool note_ref(fz_stext_page *st, fz_rect link, const TextRow *r, int n)
+{
+	int digits = 0, signs = 0, letters = 0, other = 0, brackets = 0;
+	for (fz_stext_block *bl = st->first_block; bl; bl = bl->next) {
+		if (bl->type != FZ_STEXT_BLOCK_TEXT) continue;
+		for (fz_stext_line *l = bl->u.t.first_line; l; l = l->next) for (fz_stext_char *c = l->first_char; c; c = c->next) {
+			fz_rect q = fz_rect_from_quad(c->quad);
+			if (!fz_is_point_inside_rect(fz_make_point((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2), link) || c->c <= 32 || c->c == 0xA0) continue;
+			if (c->c >= '0' && c->c <= '9') digits++; else if (sign(c->c)) signs++; else if (strchr("[](){}", c->c < 128 ? c->c : 'x')) brackets++;
+			else if (isalpha(c->c < 128 ? c->c : 0) || c->c > 0xBF) letters++; else other++;
+		}
+	}
+	int len = digits + signs + letters + other;
+	if (!len || len > (brackets >= 2 ? 6 : 4) || (brackets < 2 && (letters > 1 || other))) return false;
+	float mid = (link.y0 + link.y1) / 2, left = 1e9f, right = 0; int at = -1;
+	for (int i = 0; i < n; i++) { left = fz_min(left, r[i].x0); right = fz_max(right, r[i].x1); if (mid > r[i].y0 && mid < r[i].y1) at = i; }
+	if (at < 0) return false;
+	if (link.x0 > r[at].x0 + 3) return true;
+	return at > 0 && r[at].x0 < left + 3 && r[at - 1].x1 > right - 0.1f * (right - left);   // first on its line, but the sentence comes from the line before
+}
+int book_note_at(Book *b, View v, int x, int y, int maxh, Strip s[2], View *dest, bool *more)
+{
+	fz_page *p = NULL; fz_link *links = NULL; fz_stext_page *st = NULL; fz_link_dest to = fz_make_link_dest_none();
+	static TextRow r[MAX_ROWS];
+	int out = 0; bool ref = false;
+	*more = false;
+	if (!b->reflow) return 0;
+	fz_var(p); fz_var(links); fz_var(st); fz_var(to); fz_var(ref);
+	fz_try(ctx) {
+		p = fz_load_chapter_page(ctx, b->doc, v.ch, v.pg); links = fz_load_links(ctx, p);
+		fz_point q = { x / PT, y / PT };
+		for (fz_link *l = links; l && !ref; l = l->next) {
+			if (!fz_is_point_inside_rect(q, fz_expand_rect(l->rect, 20 / PT)) || fz_is_external_link(ctx, l->uri)) continue;
+			st = fz_new_stext_page_from_page(ctx, p, NULL);
+			if (!note_ref(st, l->rect, r, text_rows(st, links, r))) break;   // the same link that book_link_at() would take
+			to = fz_resolve_link_dest(ctx, b->doc, l->uri); ref = to.loc.chapter >= 0 && to.loc.page >= 0;
+			break;
+		}
+	}
+	fz_always(ctx) { fz_drop_stext_page(ctx, st); fz_drop_link(ctx, links); fz_drop_page(ctx, p); }
+	fz_catch(ctx) { fz_report_error(ctx); ref = false; }
+	if (!ref) return 0;
+	View w = { MINI(to.loc.chapter, b->nch - 1), 0, 0 };
+	w.pg = CLAMPI(to.loc.page, 0, book_pages(b, w.ch) - 1);
+	*dest = w;
+	float from = (to.y > 0 ? to.y : 0) + S.margin_v * 2.835f;   // MuPDF counts from the top of the text
+	int used = 0; bool marked = false, open = true;
+	for (int part = 0; part < 2 && open; part++, w.pg++) {
+		if (w.pg >= book_pages(b, w.ch)) break;
+		int n = 0;
+		p = NULL; links = NULL; st = NULL;
+		fz_var(n);
+		fz_try(ctx) {
+			p = fz_load_chapter_page(ctx, b->doc, w.ch, w.pg); links = fz_load_links(ctx, p);
+			st = fz_new_stext_page_from_page(ctx, p, NULL); n = text_rows(st, links, r);
+		}
+		fz_always(ctx) { fz_drop_stext_page(ctx, st); fz_drop_link(ctx, links); fz_drop_page(ctx, p); }
+		fz_catch(ctx) { fz_report_error(ctx); n = 0; }
+		int i = 0, a;
+		if (!part) { while (i < n && (r[i].y0 + r[i].y1) / 2 < from) i++; if (i < n) marked = opens_note(&r[i]); }
+		if (i >= n) { if (!part) continue; break; }
+		float right = 0, step = 0;
+		for (int k = 0; k < n; k++) { right = fz_max(right, r[k].x1); if (k && (step == 0 || r[k].y0 - r[k - 1].y0 < step)) step = r[k].y0 - r[k - 1].y0; }
+		int top = (int)((i ? (r[i - 1].y1 + r[i].y0) / 2 : fz_max(0, r[i].y0 - 3)) * PT), bottom = top;
+		if (i && r[i - 1].y1 > r[i].y0) top = bottom = (int)(r[i].y0 * PT);
+		for (a = i; i < n; i++) {
+			if (i > a || part) {   // does another note begin here?
+				bool far = i > a && r[i].y0 - r[i - 1].y0 > step * 1.3f, fresh = far || i == a || r[i - 1].x1 < right * 0.93f || r[i].x0 > r[i - 1].x0 + 4;
+				if (far && w.ch == v.ch) { open = false; break; }   // a note among the text itself: the text goes on after it
+				if (marked ? opens_note(&r[i]) && (fresh || r[i].link) : far || (i > a && r[i].link)) { open = false; break; }
+			}
+			int end = (int)((i + 1 < n ? fz_max((r[i].y1 + r[i + 1].y0) / 2, r[i].y1 - 1) : r[i].y1 + 3) * PT);
+			if (used + end - top > maxh) { *more = true; open = false; break; }
+			bottom = end;
+		}
+		bottom = MINI(bottom, b->h);
+		if (bottom > top) { s[out++] = (Strip){ w, MAXI(0, top), bottom }; used += bottom - top; }
+	}
+	return out;
+}
+
 int book_search_page(Book *b, View v, const char *needle, Hit *hits, int max)
 {
 	fz_stext_page *st = NULL;

@@ -9,7 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
-typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS, SC_STATS, SC_READS, SC_BAT } Screen;
+typedef enum { SC_LIB, SC_READ, SC_MENU, SC_SHEET, SC_LIGHT, SC_TOC, SC_MARKS, SC_KEYS, SC_RESULTS, SC_SETTINGS, SC_INFO, SC_FOOT, SC_TAPS, SC_STATS, SC_READS, SC_BAT, SC_ALL, SC_PICK, SC_NOTE } Screen;
 static Screen scr = SC_LIB, settings_from, keys_from;
 static bool keys_wish;           // the keyboard is asking for a title for the to-read list
 
@@ -21,6 +21,7 @@ static int64_t last_input, soft_at, save_at, page_since;
 static int exit_code, turns_since_full, gyro = 0;
 
 static Book *bk; static BookState st; static View cur; static LibBook *cur_lib;
+static int own_ix;               // 1: this book has its own look
 static Mark anchor;              // where the reader really is; survives changes of layout
 static int page_gen;             // bumped when rendered pages become stale
 static bool counted, guard_on, sleep_ready, moved;   // moved: `anchor` is older than `cur`
@@ -197,6 +198,7 @@ static void save_book(void)
 	if (!bk) return;
 	touch_anchor();
 	st.pos = anchor;
+	if (look_own) look_get(&st.look);
 	if (counted && st.layout_key != bk->key && bk->reflow) {
 		free(st.counts);
 		st.counts = malloc(bk->nch * sizeof(int)); st.ncounts = st.counts ? bk->nch : 0; st.layout_key = bk->key;
@@ -232,6 +234,7 @@ static void relayout(void)   // after any change to fonts, margins, size or rota
 	cur.sub = MINI(sub, book_subs(bk, cur) - 1);
 	nhist = 0;
 	if (scr == SC_RESULTS) search_start();   // the results were for the old layout
+	if (scr == SC_NOTE) scr = SC_READ;
 }
 static void go(View v, bool remember)
 {
@@ -246,6 +249,8 @@ static void close_book(int a)
 {
 	stat_dwell();
 	save_book();
+	if (look_own) { look_set(&look_base); look_own = false; }
+	own_ix = 0;
 	book_close(bk); bk = NULL; state_free(&st);
 	if (guard_on) { guard_clear(); guard_on = false; }
 	query[0] = 0; nhist = 0; page_gen++;
@@ -265,6 +270,8 @@ static void open_book(int i)
 	if (!n) { guard_clear(); guard_on = false; ask(err, NULL, NULL, 0); return; }
 	bk = n; cur_lib = b;
 	state_load(path, &st);
+	if (st.own) { look_get(&look_base); look_own = true; look_set(&st.look); }
+	own_ix = look_own;
 	anchor = st.pos; moved = false; cur = (View){ 0 }; query[0] = 0;
 	relayout();
 	scr = SC_READ; page_since = now_ms(); sleep_ready = false;
@@ -370,10 +377,11 @@ static void to_screen(int s) { scr = s; redraw(RF_UI); }
 static void back_to_page(int a) { scr = SC_READ; redraw(RF_TEXT); }
 static void open_list(int s) { scr = s; list_page = 0; redraw(RF_UI); }
 static void open_settings(int a) { settings_from = scr; scr = SC_SETTINGS; redraw(RF_UI); }
-static void open_sub_settings(int a) { scr = SC_SETTINGS; settings_save(); redraw(RF_UI); }
-static void close_settings(int a) { scr = settings_from == SC_LIB ? SC_LIB : SC_READ; settings_save(); redraw(RF_UI); }
+static void open_sub_settings(int a) { scr = SC_ALL; settings_save(); redraw(RF_UI); }
+static void close_settings(int a) { apply_light(); scr = settings_from == SC_LIB ? SC_LIB : SC_READ; settings_save(); redraw(RF_UI); }
 static void open_keys(int a) { keys_wish = false; keys_from = scr == SC_LIB ? SC_LIB : SC_MENU; snprintf(keybuf, sizeof keybuf, "%s", keys_from == SC_LIB ? lib_filter : query); scr = SC_KEYS; redraw(RF_UI); }
 
+static void open_bat(int a);
 static int list_count, list_per = 1;
 static void flip_list(int d)
 {
@@ -640,11 +648,35 @@ static const char *where(View v, char *t, size_t n)
 	else snprintf(t, n, "%d%%", (int)(book_progress(bk, v) * 100));
 	return t;
 }
+// While the slider is dragged the page it points to is shown small.  It is drawn once the finger rests, since drawing can take a moment.
+static uint8_t *peek_px; static int peek_w, peek_h, peek_gen; static View peek_v, scrub_v; static int64_t scrub_at;
+static bool peek_ready(void) { return peek_px && peek_gen == page_gen && same(peek_v, scrub_v); }
 static void do_scrub(int k)
 {
-	scrub = k / 1000.f;
-	if (drag < 0) { View v = book_from_progress(bk, scrub); scrub = -1; if (!same(v, cur)) jump(v, true); }
-	redraw(RF_UI);
+	View v = book_from_progress(bk, k / 1000.f);
+	if (drag < 0) { scrub = -1; if (!same(v, cur)) jump(v, true); redraw(RF_UI); return; }
+	if (scrub >= 0 && same(v, scrub_v)) { scrub = k / 1000.f; return; }
+	scrub = k / 1000.f; scrub_v = v; scrub_at = now_ms(); redraw(RF_UI);
+}
+static void peek_make(void)
+{
+	int n = C.h > C.w ? 2 : 3;
+	uint8_t *px = page_px(scrub_v);
+	free(peek_px); peek_w = C.w / n; peek_h = C.h / n; peek_px = malloc((size_t)peek_w * peek_h);
+	if (!px || !peek_px) { free(peek_px); peek_px = NULL; scrub_at = 0; return; }
+	for (int y = 0; y < peek_h; y++) for (int x = 0; x < peek_w; x++) {
+		int t = 0;
+		for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) t += px[(size_t)(y * n + j) * C.w + x * n + i];
+		peek_px[(size_t)y * peek_w + x] = t / (n * n);
+	}
+	peek_v = scrub_v; peek_gen = page_gen; redraw(RF_UI);
+}
+static void draw_peek(void)
+{
+	int n = C.h > C.w ? 2 : 3, w = C.w / n, h = C.h / n, x = (C.w - w) / 2, y = 150 + MAXI(8, (C.h - 420 - 150 - h) / 2); char t[80];
+	draw_round(x - 14, y - 14, w + 28, h + 28, 18, 255, 0);
+	if (peek_ready() && peek_w == w && peek_h == h) draw_image(peek_px, w, h, x, y);
+	else draw_text(x, y + h / 2, w, where(scrub_v, t, sizeof t), 40, true, AL_C, 0);
 }
 static void chapter_step(int d)   // previous / next entry in the table of contents
 {
@@ -680,7 +712,8 @@ static void draw_menu(void)
 		if (query[0]) button(x, y + 30, w, 84, "Clear search marks", false, clear_query, 0);
 	}
 	y += extra;
-	View v = scrub >= 0 ? book_from_progress(bk, scrub) : cur;
+	View v = scrub >= 0 ? scrub_v : cur;
+	if (scrub >= 0) draw_peek();
 	const char *sec = scrub >= 0 ? NULL : book_section(bk, v);
 	draw_text(60, y + 62, C.w - 460, sec ? sec : cur_lib ? cur_lib->title : "", 34, true, AL_L, 0);
 	draw_text(C.w - 380, y + 62, 320, where(v, t, sizeof t), 34, false, AL_R, 0);
@@ -695,9 +728,39 @@ static void draw_menu(void)
 	}
 }
 
+// ---------------------------------------------------------------- footnotes, shown over the page
+static uint8_t *note_px; static int note_w, note_h; static View note_to; static bool note_more;
+static bool open_note(int x, int y)
+{
+	Strip s[2];
+	int maxh = C.h * 6 / 10 - 190, n = book_note_at(bk, cur, x, y, maxh, s, &note_to, &note_more), h = 0;
+	if (!n) return false;
+	free(note_px); note_px = malloc((size_t)C.w * maxh);
+	if (!note_px) return false;
+	for (int i = 0; i < n; i++) {
+		uint8_t *px = page_px(s[i].v); int k = MINI(s[i].y1 - s[i].y0, maxh - h);
+		if (!px || k <= 0) break;
+		memcpy(note_px + (size_t)h * C.w, px + (size_t)s[i].y0 * C.w, (size_t)k * C.w); h += k;
+	}
+	if (!h) return false;
+	note_w = C.w; note_h = h; scr = SC_NOTE; redraw(RF_TEXT);
+	return true;
+}
+static void note_go(int a) { scr = SC_READ; jump(note_to, true); }
+static void draw_note(void)
+{
+	int h = note_h + 190, y = C.h - h, bw = (C.w - 150) / 2;
+	draw_page();
+	zone(0, 0, C.w, y, back_to_page, 0);
+	draw_fill(0, y, C.w, h, 255); draw_fill(0, y, C.w, 4, 0);
+	if (note_w == C.w) draw_image(note_px, note_w, note_h, 0, y + 34);
+	button(60, C.h - 124, bw, 90, note_more ? "Read on there" : "Go to the note", false, note_go, 0);
+	button(90 + bw, C.h - 124, bw, 90, "Close", false, back_to_page, 0);
+}
+
 // ---------------------------------------------------------------- settings rows
-typedef enum { E_NONE, E_LAYOUT, E_PAGE, E_LIGHT, E_ROT } Effect;
-typedef struct { const char *label; int *v; int step, lo, hi; const char *const *names; const int *vals; int n; Effect fx; const char *unit; Screen open; } Row;
+typedef enum { E_NONE, E_LAYOUT, E_PAGE, E_LIGHT, E_ROT, E_OWN } Effect;
+typedef struct { const char *label; int *v; int step, lo, hi; const char *const *names; const int *vals; int n; Effect fx; const char *unit; Screen open; Icon ic; const char *title; } Row;
 static const char *const n_onoff[] = { "Off", "On" };
 static const char *const n_align[] = { "Book", "Justified", "Left" };
 static const char *const n_para[] = { "Book", "Indented", "Spaced" };
@@ -718,8 +781,10 @@ static const char *const n_screen[] = { "Dashboard", "Cover" };
 static const char *const n_off[] = { "Never", "12 hours", "1 day", "2 days", "7 days" };
 static const int v_off[] = { 0, 12, 24, 48, 168 };
 static int font_ix;
+static const char *const n_own[] = { "All books", "This book" };
 #define SEG(list) .names = list, .n = LEN(list)
 static const Row r_text[] = {
+	{ "These settings for", &own_ix, SEG(n_own), .fx = E_OWN },
 	{ "Font", &font_ix, .fx = E_LAYOUT },
 	{ "Size", &S.font_size, 5, 60, 320, .fx = E_LAYOUT, .unit = "d" },
 	{ "Weight", &S.weight, 1, 0, 4, SEG(n_weight), .fx = E_PAGE, .unit = "s" },
@@ -732,6 +797,7 @@ static const Row r_text[] = {
 	{ "Book's own styles", &S.book_css, SEG(n_onoff), .fx = E_LAYOUT },
 };
 static const Row r_fixed[] = {
+	{ "These settings for", &own_ix, SEG(n_own), .fx = E_OWN },
 	{ "Zoom", &S.fit, SEG(n_fit), .fx = E_PAGE },
 	{ "Trim margins", &S.crop, SEG(n_onoff), .fx = E_PAGE },
 	{ "Weight", &S.weight, 1, 0, 4, SEG(n_weight), .fx = E_PAGE, .unit = "s" },
@@ -739,20 +805,6 @@ static const Row r_fixed[] = {
 	{ "Rotation", &S.rotation, 1, 0, 5, SEG(n_rot), .fx = E_ROT, .unit = "s" },
 };
 static const char *const n_open[] = { "Book", "Sleep screen" };
-static const Row r_set[] = {
-	{ "Page turns", &S.refresh, SEG(n_refresh) },
-	{ "Full refresh", &S.full_every, 1, SEG(n_every), .vals = v_every },
-	{ "Refresh at new chapter", &S.full_chapter, SEG(n_onoff) },
-	{ "Page footer", .open = SC_FOOT },
-	{ "Rotation", &S.rotation, 1, 0, 5, SEG(n_rot), .fx = E_ROT, .unit = "s" },
-	{ "Tap areas", .open = SC_TAPS },
-	{ "Page buttons", &S.swap_buttons, SEG(n_btn) },
-	{ "Sleep after", &S.sleep_min, 1, SEG(n_sleep), .vals = v_sleep },
-	{ "Power off after", &S.poweroff_h, 1, SEG(n_off), .vals = v_off },
-	{ "Sleep with cover", &S.sleep_cover, SEG(n_onoff) },
-	{ "Opening the cover shows", &S.cover_open, SEG(n_open) },
-	{ "Sleep screen", &S.sleep_screen, SEG(n_screen) },
-};
 static const char *const n_auto[] = { "Off", "Warmth", "Both" };
 static const char *const n_bed[] = { "20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00" };
 static const int v_bed[] = { 20, 21, 22, 23, 24, 25, 26 };
@@ -768,9 +820,16 @@ static void changed(const Row *r)
 	case E_LIGHT: if (r->v == &S.auto_light && S.auto_light && S.warmth < 5) S.warmth = 7;   // the slider now sets the night value
 		apply_light(); break;
 	case E_ROT: set_rotation(); relayout(); m = RF_FULL; break;
+	case E_OWN:
+		if (!bk) { own_ix = 0; break; }
+		if (own_ix) { look_get(&look_base); if (st.has_look) look_set(&st.look); else look_get(&st.look); }   // what it had before, if anything
+		else { look_get(&st.look); look_set(&look_base); }
+		look_own = st.own = own_ix; st.has_look = true;
+		relayout(); m = RF_TEXT; break;
 	default: break;
 	}
 	if (r->v == &S.night) m = RF_FULL;
+	if (bk && (look_own || r->fx == E_OWN)) save_at = now_ms() + 3000;
 	redraw(m);
 }
 static void row_seg(int a) { const Row *r = &act_rows[a >> 8]; if (*r->v == (a & 255)) return; *r->v = a & 255; changed(r); }
@@ -896,13 +955,128 @@ static void draw_taps(void)
 		zone(x0, y0, x1 - x0, y1 - y0, tap_cycle, i);
 	}
 }
+// The settings page: what is used most, as tiles.  Everything else is one tap further, under All settings.
+enum { EDGE = 77 };   // outlines
+static const Row r_tile[] = {
+	{ "Night mode", &S.night, SEG(n_onoff), .ic = IC_MOON }, { "Auto light", &S.auto_light, SEG(n_auto), .fx = E_LIGHT, .ic = IC_CLOCK }, { "Rotation", &S.rotation, SEG(n_rot), .fx = E_ROT, .ic = IC_TURN },
+	{ "Page turns", &S.refresh, SEG(n_refresh), .ic = IC_ZAP }, { "Page footer", &S.footer, SEG(n_onoff), .fx = E_LAYOUT, .ic = IC_FOOT }, { "Page buttons", &S.swap_buttons, SEG(n_btn), .ic = IC_BTN },
+	{ "Sleep with cover", &S.sleep_cover, SEG(n_onoff), .ic = IC_COVER }, { "Cover opens to", &S.cover_open, SEG(n_open), .ic = IC_DASH }, { "Sleep after", &S.sleep_min, SEG(n_sleep), .vals = v_sleep, .ic = IC_CLOCK },
+};
+static const Row r_all[] = {
+	{ "Page turns", &S.refresh, SEG(n_refresh), .ic = IC_ZAP, .title = "Reading" }, { "Full refresh", &S.full_every, SEG(n_every), .vals = v_every, .ic = IC_PAGE }, { "Refresh at new chapter", &S.full_chapter, SEG(n_onoff), .ic = IC_LIST },
+	{ "Page footer", .open = SC_FOOT, .ic = IC_FOOT }, { "Rotation", &S.rotation, SEG(n_rot), .fx = E_ROT, .ic = IC_TURN },
+	{ "Tap areas", .open = SC_TAPS, .ic = IC_GRID, .title = "Controls" }, { "Page buttons", &S.swap_buttons, SEG(n_btn), .ic = IC_BTN },
+	{ "Sleep after", &S.sleep_min, SEG(n_sleep), .vals = v_sleep, .ic = IC_CLOCK, .title = "Sleep and battery" }, { "Power off after", &S.poweroff_h, SEG(n_off), .vals = v_off, .ic = IC_POWER },
+	{ "Sleep with cover", &S.sleep_cover, SEG(n_onoff), .ic = IC_COVER }, { "Opening the cover shows", &S.cover_open, SEG(n_open), .ic = IC_DASH }, { "Sleep screen", &S.sleep_screen, SEG(n_screen), .ic = IC_MOON }, { "Battery", .open = SC_BAT, .ic = IC_BAT },
+};
+static const Row *pick_row; static Screen pick_from;
+static int row_at(const Row *r) { for (int i = 0; i < r->n; i++) if ((r->vals ? r->vals[i] : i) == *r->v) return i; return 0; }
+static void row_use(const Row *r, int i) { int v = r->vals ? r->vals[i] : i; if (v != *r->v) { *r->v = v; changed(r); } }
+static void row_tap(const Row *r)   // up to three choices: the next one.  More: a list to pick from
+{
+	if (r->open == SC_BAT) { open_bat(0); return; }
+	if (r->open) { open_sub(r->open); return; }
+	if (r->n <= 3) { row_use(r, (row_at(r) + 1) % r->n); return; }
+	pick_row = r; pick_from = scr; scr = SC_PICK; redraw(RF_UI);
+}
+static void tile_tap(int i) { row_tap(&r_tile[i]); }
+static void all_tap(int i) { row_tap(&r_all[i]); }
+static void pick_back(int a) { scr = pick_from; redraw(RF_UI); }
+static void pick_use(int i) { scr = pick_from; redraw(RF_UI); row_use(pick_row, i); }
+static void draw_pick(void)
+{
+	int rh = MINI(116, (C.h - 200) / pick_row->n), at = row_at(pick_row);
+	header(pick_row->label, pick_back);
+	for (int i = 0; i < pick_row->n; i++) {
+		int y = 165 + i * rh;
+		draw_text(70, y + rh / 2 + 13, C.w - 240, pick_row->names[i], 38, i == at, AL_L, 0);
+		if (i == at) draw_icon(IC_CHECK, C.w - 90, y + rh / 2, 54, 0);
+		draw_fill(60, y + rh - 1, C.w - 120, 1, 190);
+		zone(0, y, C.w, rh, pick_use, i);
+	}
+}
+static void toggle(int x, int y, bool on)   // 92 x 52
+{
+	draw_round(x, y, 92, 52, 26, on ? 0 : 255, 0);
+	draw_round(x + (on ? 50 : 10), y + 10, 32, 32, 16, on ? 255 : 0, -1);
+}
+static void light_bar(int x, int y, int w, int h, Icon ic, const char *name, float f, const char *val, void (*fn)(int))
+{
+	const int r = 34; int k = x + CLAMPI((int)(f * w), 0, w);
+	if (k > x) {
+		draw_round(x, y, w, h, r, 204, -1);
+		if (k < x + w - r) { k = MAXI(k, x + r); draw_round(k, y, x + w - k, h, r, 255, -1); draw_fill(k, y, r, h, 255); }
+		int end = x + 112 + text_width(name, 38, true);
+		if (k < x + w - 3 && (k > end + 12 || k < x + 24)) draw_fill(k - 1, y, 3, h, EDGE);   // not through the name
+	}
+	draw_round(x, y, w, h, r, -1, EDGE);
+	draw_icon(ic, x + 62, y + h / 2, 54, 0);
+	draw_text(x + 112, y + h / 2 + 14, w - 280, name, 38, true, AL_L, 0);
+	draw_text(x + w - 180, y + h / 2 + 14, 144, val, 38, true, AL_R, 0);
+	zone(x - 40, y, w + 80, h, fn, 0); zones[nz - 1].slider = true;
+}
+static void big_button(int x, int y, int w, int h, Icon ic, const char *t, bool solid, void (*fn)(int), int arg)
+{
+	int tw = text_width(t, 34, true), x0 = x + (w - tw - 64) / 2, g = solid ? 255 : 0;
+	draw_round(x, y, w, h, 34, solid ? 0 : 255, solid ? 0 : EDGE);
+	draw_icon(ic, x0 + 23, y + h / 2, 46, g); draw_text(x0 + 64, y + h / 2 + 12, 0, t, 34, true, AL_L, g);
+	zone(x, y, w, h, fn, arg);
+}
 static void draw_settings(void)
 {
+	char t[24]; time_t now = time(NULL); struct tm tm;
+	bool wide = C.w > C.h; const int m = 56, gap = 24, W = C.w - 2 * m, tw = (W - 2 * gap) / 3, th = wide ? 210 : 246, bh = wide ? 110 : 128;
 	header("Settings", close_settings);
-	int rh = C.h > C.w ? 112 : 78, y = draw_rows(r_set, LEN(r_set), 165, rh) + 30, w = (C.w - 120 - 60) / 3;
-	button(60, y, w, 100, "Sleep", false, sleep_now, 0);
-	button(90 + w, y, w, 100, "Power off", false, power_off, 0);
-	button(120 + 2 * w, y, w, 100, "Exit to Kobo", true, leave, 0);
+	strftime(t, sizeof t, "%H:%M", localtime_r(&now, &tm));
+	draw_battery(C.w - m, 88, 30); draw_text(C.w - m - 310, 88, 150, t, 30, false, AL_R, 70);
+	int y = 172, bw = wide ? (W - gap) / 2 : W;
+	if (S.light_on) snprintf(t, sizeof t, "%d%%", S.brightness); else snprintf(t, sizeof t, "Off");
+	light_bar(m, y, bw, bh, IC_SUN, "Brightness", S.light_on ? S.brightness / 100.f : 0, t, set_bright);
+	if (!wide) y += bh + gap;
+	snprintf(t, sizeof t, "%d", S.warmth); light_bar(wide ? m + bw + gap : m, y, bw, bh, IC_DROP, S.auto_light ? "Night warmth" : "Warmth", S.warmth / 10.f, t, set_warm);
+	y += bh + gap;
+	for (int i = 0; i < LEN(r_tile); i++) {
+		const Row *r = &r_tile[i]; int x = m + i % 3 * (tw + gap), ty = y + i / 3 * (th + gap);
+		draw_round(x, ty, tw, th, 38, 255, EDGE);
+		draw_icon(r->ic, x + 60, ty + 60, 60, 0);
+		if (r->names == n_onoff || r->names == n_auto) toggle(x + tw - 118, ty + 32, *r->v != 0);
+		draw_text(x + 30, ty + th - 74, tw - 50, r->label, 34, true, AL_L, 0);
+		draw_text(x + 30, ty + th - 30, tw - 50, r->names[row_at(r)], 30, false, AL_L, 70);
+		zone(x, ty, tw, th, tile_tap, i);
+	}
+	y += 3 * (th + gap);
+	int n = wide ? 4 : 3, aw = (W - (n - 1) * gap) / n, ax = m;
+	if (wide) { big_button(m, y, aw, 112, IC_GEAR, "All settings", false, open_sub, SC_ALL); ax += aw + gap; }
+	else {
+		draw_round(m, y, W, 112, 34, 255, EDGE); draw_icon(IC_GEAR, m + 62, y + 56, 54, 0); draw_text(m + 112, y + 70, W - 220, "All settings", 38, true, AL_L, 0); draw_icon(IC_RIGHT, m + W - 50, y + 56, 42, 0);
+		zone(m, y, W, 112, open_sub, SC_ALL); y += 112 + gap;
+	}
+	big_button(ax, y, aw, 112, IC_MOON, "Sleep", false, sleep_now, 0);
+	big_button(ax + aw + gap, y, aw, 112, IC_POWER, "Power off", false, power_off, 0);
+	big_button(ax + 2 * (aw + gap), y, aw, 112, IC_EXIT, "Exit to Kobo", true, leave, 0);
+}
+static void all_back(int a) { scr = SC_SETTINGS; settings_save(); redraw(RF_UI); }
+static void draw_all(void)
+{
+	bool wide = C.w > C.h; const int m = 56, w = wide ? (C.w - 2 * m - 40) / 2 : C.w - 2 * m, rh = wide ? 110 : 95;
+	int x = m, y = 150; char t[24];
+	header("All settings", all_back);
+	for (int i = 0; i < LEN(r_all); i++, y += rh) {
+		const Row *r = &r_all[i];
+		if (r->title) {   // a new group
+			int k = i + 1;
+			while (k < LEN(r_all) && !r_all[k].title) k++;
+			if (wide && i && r->v == &S.sleep_min) { x += w + 40; y = 150; }
+			draw_text(x + 8, y + 52, w, r->title, 32, true, AL_L, 50); y += 70;
+			draw_round(x, y, w, (k - i) * rh, 30, 255, EDGE);
+		} else draw_fill(x + 24, y, w - 48, 1, 190);
+		const char *v = r->open == SC_BAT ? t : r->open ? "Customise" : r->names[row_at(r)]; bool sw = !r->open && r->names == n_onoff; int cy = y + rh / 2, lw = text_width(r->label, 35, true);
+		if (r->open == SC_BAT) { int p = plat_battery(NULL); if (p >= 0) snprintf(t, sizeof t, "%d%%", p); else t[0] = 0; }
+		draw_icon(r->ic, x + 54, cy, 48, 0); draw_text(x + 100, cy + 12, w - 200, r->label, 35, true, AL_L, 0);
+		if (sw) toggle(x + w - 122, cy - 26, *r->v != 0);
+		else { draw_text(x + 120 + lw, cy + 12, w - 120 - lw - 74, v, 33, false, AL_R, 70); draw_icon(IC_RIGHT, x + w - 42, cy, 38, 0); }
+		zone(x, y, w, rh, all_tap, i);
+	}
 }
 
 // ---------------------------------------------------------------- contents, bookmarks, search
@@ -1149,7 +1323,7 @@ static void draw_reads(void)
 
 // ---------------------------------------------------------------- battery
 static Screen bat_from; static int bat_span = 7;   // days shown
-static void open_bat(int a) { bat_from = scr == SC_STATS ? SC_STATS : SC_LIB; scr = SC_BAT; redraw(RF_TEXT); }
+static void open_bat(int a) { bat_from = scr; scr = SC_BAT; redraw(RF_TEXT); }
 static void bat_back(int a) { scr = bat_from; redraw(RF_TEXT); }
 static void bat_days(int n) { bat_span = n; redraw(RF_UI); }
 static void bat_fact(int *y, const char *name, const char *value)
@@ -1463,6 +1637,9 @@ static void draw(void)
 	case SC_STATS: draw_stats(); break;
 	case SC_READS: draw_reads(); break;
 	case SC_BAT: draw_bat(); break;
+	case SC_ALL: draw_all(); break;
+	case SC_PICK: draw_pick(); break;
+	case SC_NOTE: draw_note(); break;
 	}
 	if (dlg.on) draw_dialog();
 	drawn_min = time(NULL) / 60;
@@ -1517,6 +1694,7 @@ static void page_button(int dir)
 {
 	if (dlg.on) return;
 	if (scr == SC_READ || scr == SC_MENU || scr == SC_SHEET || (scr == SC_LIGHT && bk)) turn(dir);
+	else if (scr == SC_NOTE) back_to_page(0);
 	else if (scr == SC_LIB || scr == SC_TOC || scr == SC_MARKS || scr == SC_RESULTS || scr == SC_READS) flip_list(dir);
 	else if (scr == SC_STATS) stats_month(dir);
 }
@@ -1525,6 +1703,7 @@ static void tap_page(int x, int y)
 	View v;
 	float fx = (float)x / C.w, fy = (float)y / C.h;
 	if (fx > 0.86f && fy < 0.08f) { toggle_mark(0); return; }
+	if (fy >= 0.1f && !unseen && open_note(x, y)) return;
 	if (fy >= 0.1f && !unseen && book_link_at(bk, cur, x, y, &v)) { jump(v, true); return; }
 	bool rtl = S.rtl && !bk->reflow;
 	if (fy < 0.1f) { to_screen(SC_MENU); return; }
@@ -1625,7 +1804,7 @@ static void handle(Event *e)
 static int64_t tick_at;
 static bool clock_shown(void)
 {
-	if (scr == SC_LIB) return true;
+	if (scr == SC_LIB || scr == SC_SETTINGS) return true;
 	if (scr != SC_READ || !bk->reflow || !S.footer) return false;
 	for (int i = 0; i < 3; i++) if (S.foot[i] == 9 || S.foot[i] == 11) return true;
 	return false;
@@ -1667,6 +1846,8 @@ int app_run(void)
 		if (still) AT(down_at + 700);
 		if (power_at) AT(power_at + 2500);
 		if (nap_at) AT(nap_at);
+		bool rest = bk && scr == SC_MENU && scrub >= 0 && drag >= 0 && scrub_at && !dirty && !peek_ready();
+		if (rest) AT(scrub_at + 250);
 		if (soft_shown) AT(soft_at + 600);
 		if (save_at) AT(save_at);
 		if (hold && bk && scr == SC_READ && !plat_pending()) page_px(cur);   // have the page ready when the panel is
@@ -1678,6 +1859,7 @@ int app_run(void)
 		if (got) { handle(&e); busy = true; continue; }
 		t = now_ms();
 		if (still && t >= down_at + 700) { on_hold(); continue; }
+		if (rest && t >= scrub_at + 250) { peek_make(); continue; }
 		if (power_at && t >= power_at + 2500) { power_at = 0; off2(0); continue; }
 		if (soft_shown && !dirty && t >= soft_at + 600) { present(scr == SC_READ ? RF_TEXT : RF_UI); continue; }   // settle a fast, black-and-white draw
 		if (S.sleep_min && t >= last_input + S.sleep_min * 60000LL) { do_sleep("idle"); continue; }
