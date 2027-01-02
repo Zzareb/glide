@@ -2,9 +2,24 @@
 
 A small, fast reader for the **Kobo Libra 2**. It runs alongside Kobo's own software, which stays untouched: you start Glide from a menu, and leaving Glide brings Kobo's software back.
 
-![The library, a page, the menus and settings](screenshots/glide.png)
+![The library, a page, the settings and the sleep screen](screenshots/glide.png)
 
 **[Download the latest version](https://github.com/Zzareb/glide/releases/latest)**: `KoboRoot.tgz`
+
+- **Quick:** the next page is prepared while you read. Three refresh modes, from fast to crisp.
+- **Your text:** five fonts or your own, with size, weight, spacing, margins and hyphenation, for all books or just one.
+- **Footnotes** open over the page, and dragging the slider shows a small picture of where you would land.
+- **Light:** brightness and warmth, by hand or following the clock, and a night mode.
+- **Your controls:** nine tap areas, swipes, page buttons, portrait or landscape.
+- **Your reading:** yearly stats and goal, a calendar, a to-read list, and a sleep screen that shows your day.
+- **Private:** everything stays on the Kobo. Wi-Fi and Bluetooth are off while Glide runs.
+- **Many formats:** EPUB, KEPUB, PDF, MOBI, FB2, comics, text and more.
+
+![A footnote, the page preview, text settings and the contents](screenshots/reading.png)
+
+![All settings, night mode, reading stats and tap areas](screenshots/more.png)
+
+The pictures come from the simulator, with example books and an invented reading history.
 
 ## Before you start
 
@@ -39,26 +54,38 @@ If a Kobo software update makes the NickelMenu tab disappear, install `KoboRoot.
 
 ## Use
 
+### Reading
+
 - **Turn pages:** the buttons, a tap on the right or left side, or a swipe.
 - **Menu:** tap the middle or the top of the page. Contents, text, light and settings are there.
-- **Bookmark:** tap the top right corner.
-- **Footnotes:** tap the number or star. The note opens over the page; tap outside it to close it.
 - **Jump in the book:** drag the slider in the menu. Rest your finger to see a small picture of the page.
-- **Text settings for one book:** menu > Text > These settings for > This book.
-- **Brightness:** slide a finger up or down along the left edge.
-- **Book details, delete:** hold a cover in the library.
-- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; Settings > All settings > Sleep screen changes it to the book cover. With Settings > Cover opens to > Sleep screen, it stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
-- **Reading stats:** the bars icon in the library. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
-- **To-read list:** the To read tab in the library. Hold a cover to add a book, or type a title you don't have yet.
-- **Battery graph:** tap the battery in the library.
-- **Tap areas:** Settings > All settings > Tap areas. Nine areas; tap one to change what it does.
-- **Footer:** Settings > All settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
-- **Light:** brightness and warmth by hand, or Auto light, which follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before the bedtime you choose. The Libra 2 has no light sensor.
-- **Back to Kobo:** Settings > Exit to Kobo.
-- **Books:** anything on the drive, in any folder: EPUB, KEPUB, PDF, MOBI, FB2, CBZ, CBR, CB7, CBT, TXT, Markdown, HTML, DOCX.
+- **Footnotes:** tap the number or star. The note opens over the page; tap outside it to close it.
+- **Bookmark:** tap the top right corner.
+- **Text:** menu > Text. "These settings for" chooses between all books and only this one.
 - **Your own fonts:** put .ttf or .otf files in a folder named `fonts` on the drive.
 
-Exit to Kobo before copying books: the computer cannot see the drive while Glide is running. Glide offers this when you plug in a cable; if Kobo's software then does not ask to connect, unplug the cable and plug it in again. Wi-Fi and Bluetooth are off while Glide runs.
+### Library
+
+- **Books:** anything on the drive, in any folder: EPUB, KEPUB, PDF, MOBI, FB2, CBZ, CBR, CB7, CBT, TXT, Markdown, HTML, DOCX.
+- **Book details, delete:** hold a cover.
+- **To-read list:** the To read tab. Hold a cover to add a book, or type a title you don't have yet.
+- **Reading stats:** the bars icon. Books, hours and pages a year, a yearly goal, a calendar, and time and pace for each book. A book counts as finished when you turn to its last page, or with Mark as finished (hold its cover).
+- **Battery graph:** tap the battery.
+
+### Settings
+
+The settings page has brightness, warmth and the most used settings. Tap a tile to change it. Everything else is under **All settings**.
+
+- **Light:** drag the bars, or slide a finger up or down along the left edge of a page for brightness. Auto light follows the clock: it gets warmer (and, with Both, dimmer) in the three hours before bedtime, which you choose under menu > Light. The Libra 2 has no light sensor.
+- **Page footer:** All settings > Page footer. Choose what is shown left, middle and right: page number, pages or time left in the chapter or book, percent, chapter, clock, battery.
+- **Tap areas:** All settings > Tap areas. Nine areas; tap one to change what it does.
+- **Sleep:** the power button or the cover. The sleep screen shows the date, battery, your book and what you read today; All settings > Sleep screen changes it to the book cover.
+- **Cover opens to:** "Book" goes straight to your page. "Sleep screen" stays when you open the cover: tap or press a page button to read. After 15 seconds the Kobo sleeps again, and then the power button wakes it.
+- **Back to Kobo:** Exit to Kobo.
+
+### Good to know
+
+Exit to Kobo before copying books: the computer cannot see the drive while Glide is running. Glide offers this when you plug in a cable; if Kobo's software then does not ask to connect, unplug the cable and plug it in again.
 
 Copy-protected books, including those bought in the Kobo store, open only in Kobo's own software. Reading positions are not shared between the two. AZW3 files are listed, but have not been tested.
 
@@ -84,7 +111,7 @@ Simulator and tests (also needs qemu-user-static, busybox-static and root):
     SAN="-fsanitize=address,undefined" ./build.sh sim && mv out/glide-sim out/glide-asan
     ./build.sh fake && tests/run-all.sh /tmp/glide-test
 
-GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.2`, or create a release with that tag on GitHub. The file is added when the build has passed.
+GitHub builds and tests every change to `main` and every pull request. To publish a version: set `VERSION` in `src/glide.h`, describe it in `RELEASE.md`, and push a tag such as `v1.6`, or create a release with that tag on GitHub. The file is added when the build has passed.
 
 The tests use a simulator and an imitation of the Libra 2's hardware. They cannot judge how the real screen looks or how long the battery lasts.
 
