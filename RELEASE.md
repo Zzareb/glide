@@ -4,8 +4,8 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 ## New in 2.0.1
 
-- Changing screens in the menus no longer leaves traces of the previous screen or breaks up into negative pieces: the new screen is drawn with one even blink, which takes no longer. Menus over a page blink only where they are. Settings > Page Turns > Clear Ghosts in Menus: Every Screen, When Needed or Never.
-- Going to sleep and waking up pass through a black screen, so the page and the cover no longer shine through each other.
+- Changing screens in the menus: the old screen is wiped to white and the new one appears on it. No more negative of the new screen, and no traces of the old one. When traces have built up, the wipe goes through black. Settings > Page Turns > Clear Ghosts in Menus: When Needed, Every Screen or Never.
+- Going to sleep, waking up, and opening and closing a book work the same way, so the cover and the page no longer shine through each other.
 
 ## New in 2.0
 

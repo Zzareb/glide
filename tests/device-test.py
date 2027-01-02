@@ -34,7 +34,7 @@ until(lambda:'Libra 2 1264x1680 @8bpp' in text(),'recognises a Libra 2 and sets 
 until(lambda:'input /dev/input/event2: touch=0 keys=0' in text(),'ignores the raw accelerometer')
 until(lambda:'HW ntx_io 241 20' in text() and rd(mix).endswith('7'),'sets brightness and warmth')
 until(lambda:n('HW refresh')>=3,'draws the library'); time.sleep(2)
-k=n('FULL'); tap(180,400); until(lambda:n('FULL')>k,'touch opens the book'); time.sleep(3)
+k=n('top 0 left 0 w 1264 h 1680'); tap(180,400); until(lambda:n('top 0 left 0 w 1264 h 1680')>k,'touch opens the book'); time.sleep(3)
 k=n('wfm 6 partial')+n('FULL'); key(194); until(lambda:n('wfm 6 partial')+n('FULL')>k or n('wfm')>0 and False,'page button turns the page'); time.sleep(1)
 k=n('HW refresh'); key(193); until(lambda:n('HW refresh')>k,'back button'); time.sleep(1)
 import mmap

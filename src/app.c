@@ -79,14 +79,17 @@ static bool row_span(int y, int *a, int *b)
 	*a = i; *b = j + 1;
 	return true;
 }
-// Ghosts.  Every change without a blink leaves a faint trace of what was there.  `worn` adds up, for each patch of 16 x 16 pixels, how much has
-// changed since its last blink (1 = black to white once).  Worn patches are blinked clean after a slider or switch was used.  Another screen is
-// drawn with a blink of all it covers: refreshing only the pixels that differ takes as long, turns each piece negative at its own moment, and
-// leaves the edges of the old screen, because pixels that stay the same are not driven.  The page of a book follows the reader's own settings.
+// Ghosts.  The panel's full refresh (RF_FULL) moves every pixel from its old value to its new one by way of the negative: on a screen with boxes and
+// covers that shows the old screen, the new one in negative, and then the new one.  So another screen is drawn in two steps without a negative:
+// slate() empties the panel to white in the quick black-and-white mode, then the screen appears on it in the mode made for white paper.
+// Each change leaves a faint trace.  `worn` adds up, for each patch of 16 x 16 pixels, how much has changed (1 = black to white once).  When much of
+// the panel is worn, slate() goes through black as well, which drives every pixel the same way and removes the traces.  Patches worn by a slider or
+// switch are blinked clean on their own.  Turning the pages of a book follows the reader's own settings.
 enum { PATCH = 16, PW = PANEL_W / PATCH, PH = PANEL_H / PATCH };
 static float worn[PH][PW]; static bool spot[PH][PW], spots, moving; static int64_t worn_at;   // spot: due, and changed while its screen stayed; moving: to another screen
 static float worn_max(void) { return S.deghost == 2 ? 1 : 2; }
-static bool blink;   // refresh what changed with a blink, see draw()
+static bool erase;   // empty what is going to change first
+static bool fresh;   // the panel is empty, see slate()
 static void wear(Refresh m)   // before `shown` is brought up to date
 {
 	static const float leaves[] = { 1, 1, 0.5f, 0.5f, 0 };   // by Refresh; estimates
@@ -125,16 +128,21 @@ static void clean_spots(void)
 	}
 	memset(spot, 0, sizeof spot); spots = false;
 }
+static void wait_panel(void) { int64_t early = panel_free - now_ms(); if (early > 0) usleep((useconds_t)MINI(early, 700) * 1000); }
+static void slate(bool deep)   // an empty panel; the next present() draws on it
+{
+	wait_panel();
+	if (deep) { memset(panel, 0, PANEL_W * PANEL_H); push_rect(0, 0, PANEL_W, PANEL_H, RF_FAST); wait_panel(); }
+	memset(panel, 255, PANEL_W * PANEL_H);
+	if (deep) { memset(worn, 0, sizeof worn); turns_since_full = 0; } else wear(RF_FAST);
+	push_rect(0, 0, PANEL_W, PANEL_H, RF_FAST);
+	memcpy(shown, panel, PANEL_W * PANEL_H);
+	memset(spot, 0, sizeof spot); spots = soft_shown = false; fresh = true;
+}
 static void present(Refresh m)
 {
-	int64_t early = panel_free - now_ms();   // draw() has already waited; this is for the sleep and exit pictures
-	if (early > 0) usleep((useconds_t)MINI(early, 700) * 1000);
+	wait_panel();   // draw() has already waited, unless it emptied the panel; also for the sleep and exit pictures
 	rotate_out();
-	if (blink && m != RF_FULL) {   // a new screen blinks as one; a menu or message over the page only where it is
-		int x0 = PANEL_W, x1 = 0, a, b, n = 0;
-		for (int y = 0; y < PANEL_H; y++) if (row_span(y, &a, &b)) { x0 = MINI(x0, a); x1 = MAXI(x1, b); n++; }
-		if (n * MAXI(0, x1 - x0) > PANEL_W * PANEL_H / 2) m = RF_FULL;
-	}
 	if (m == RF_FULL) memset(worn, 0, sizeof worn);
 	if (m == RF_FULL || moving) { memset(spot, 0, sizeof spot); spots = false; }
 	if (m != RF_FULL) wear(m);
@@ -146,19 +154,24 @@ static void present(Refresh m)
 		push_rect(0, 0, PANEL_W, PANEL_H, m);
 	} else {
 		// Refresh only what changed; separate areas are refreshed separately for menus.
-		int y0 = -1, y1 = 0, x0 = PANEL_W, x1 = 0, a, b, gap = m == RF_UI || blink ? 48 : PANEL_H;
-		for (int y = 0; y < PANEL_H; y++) {
-			if (row_span(y, &a, &b)) {
-				if (y0 >= 0 && y - y1 > gap) { push_rect(x0, y0, x1, y1, blink ? RF_FULL : m); y0 = -1; x0 = PANEL_W; x1 = 0; }
-				if (y0 < 0) y0 = y;
-				y1 = y + 1; x0 = MINI(x0, a); x1 = MAXI(x1, b);
-			}
+		int y0 = -1, y1 = 0, x0 = PANEL_W, x1 = 0, a, b, gap = m == RF_UI || erase ? 48 : PANEL_H, n = 0;
+		static int box[PANEL_H / 48 + 2][4];
+		for (int y = 0; y <= PANEL_H; y++) {
+			bool any = y < PANEL_H && row_span(y, &a, &b);
+			if (y0 >= 0 && (y == PANEL_H || (any && y - y1 > gap))) { memcpy(box[n++], (int[4]){ x0, y0, x1, y1 }, sizeof box[0]); y0 = -1; x0 = PANEL_W; x1 = 0; }
+			if (any) { if (y0 < 0) y0 = y; y1 = y + 1; x0 = MINI(x0, a); x1 = MAXI(x1, b); }
 		}
-		if (y0 >= 0) push_rect(x0, y0, x1, y1, blink ? RF_FULL : m);
+		if (erase && n) {
+			static uint8_t *white;
+			if (!white && (white = malloc(PANEL_W * PANEL_H))) memset(white, 255, PANEL_W * PANEL_H);
+			for (int i = 0; white && i < n; i++) { int *q = box[i], x = q[0] & ~7, y = q[1] & ~7; plat_update(white, x, y, MINI((q[2] + 7) & ~7, PANEL_W) - x, MINI((q[3] + 7) & ~7, PANEL_H) - y, RF_FAST, S.night); }
+			usleep(300000);
+		}
+		for (int i = 0; i < n; i++) push_rect(box[i][0], box[i][1], box[i][2], box[i][3], m);
 	}
 	memcpy(shown, panel, PANEL_W * PANEL_H);
 	if (m == RF_FULL) turns_since_full = 0;
-	soft_at = now_ms();
+	fresh = false; soft_at = now_ms();
 }
 
 // ---------------------------------------------------------------- touch targets
@@ -433,7 +446,7 @@ static void turn(int dir)
 	bool full = (S.full_every && turns_since_full >= S.full_every) || (S.full_chapter && newch && bk->reflow && turns_since_full >= 4);
 	redraw(full ? RF_FULL : S.refresh == 0 ? RF_FAST : S.refresh == 2 || !bk->reflow ? RF_CRISP : RF_TEXT);
 }
-static void jump(View v, bool remember) { go(v, remember); redraw(RF_CRISP); }
+static void jump(View v, bool remember) { go(v, remember); redraw(S.refresh == 2 || !bk->reflow ? RF_CRISP : RF_TEXT); }
 
 // ---------------------------------------------------------------- bookmarks
 static int mark_index(void)   // bookmark on the current page, or -1
@@ -978,7 +991,7 @@ static const char *const n_weight[] = { "Light", "Normal", "Medium", "Heavy", "B
 static const char *const n_fit[] = { "Page", "Width", "150%", "200%", "300%" };
 static const char *const n_dir[] = { "Left to Right", "Right to Left" };
 static const char *const n_refresh[] = { "Fast", "Balanced", "Crisp" };
-static const char *const n_ghost[] = { "Every Screen", "When Needed", "Never" };
+static const char *const n_ghost[] = { "When Needed", "Every Screen", "Never" };
 static const int v_ghost[] = { 1, 2, 0 };
 static const char *const n_every[] = { "Never", "Every 5 Pages", "Every 10 Pages", "Every 20 Pages", "Every 50 Pages", "Every Page" };
 static const int v_every[] = { 0, 5, 10, 20, 50, 1 };
@@ -1299,7 +1312,7 @@ static void draw_sub(void)
 	static const char *const nm[] = { "Display", "Page Turns", "Sleep", "Footer" };
 	static const struct { const Row *r; int n; const char *hint; } list[] = {
 		{ r_light, LEN(r_light), "Auto Light warms the screen in the three hours before bedtime. Both also dims it. Warmth is then the evening value. White Background draws outlines in place of greys." },
-		{ r_turn, LEN(r_turn), "Fast turns pages quickest. Crisp leaves the least behind. A full refresh blinks once and clears the screen. Clear Ghosts does this for menus: on every change of screen, or only once traces have built up." },
+		{ r_turn, LEN(r_turn), "Fast turns pages quickest. Crisp leaves the least behind. A full refresh blinks once and clears the screen. Clear Ghosts turns menus black for a moment before the next screen: once traces have built up, or every time." },
 		{ r_sleep, LEN(r_sleep), "Asleep, the battery lasts for weeks. Powered off, it uses nothing, but starting takes longer." },
 		{ r_foot, LEN(r_foot), "PDF and comic pages use the whole screen and have no footer." } };
 	int y = 190, w = C.w - 2 * M; char a[16], b[16];
@@ -1843,17 +1856,6 @@ static void dashboard(const uint8_t *px, time_t now, time_t since)
 	if (p >= 0) snprintf(t, sizeof t, "Battery %d%%  \xc2\xb7  %s", p, u); else snprintf(t, sizeof t, "%s", u);
 	draw_text(0, C.h - 90, C.w, t, 34, false, AL_C, DIM);
 }
-// All black.  The blink moves every pixel from its old value to its new one, so a dark cover shines through in negative on the way, and may leave
-// a trace.  Starting from the same state everywhere, nothing of the old picture is seen.  This uses the quick black-and-white mode.
-static void wash(void)
-{
-	int64_t early = panel_free - now_ms();
-	if (early > 0) usleep((useconds_t)MINI(early, 700) * 1000);
-	memset(panel, S.night ? 255 : 0, PANEL_W * PANEL_H);   // night mode inverts
-	push_rect(0, 0, PANEL_W, PANEL_H, RF_FAST);
-	memcpy(shown, panel, PANEL_W * PANEL_H);
-	soft_shown = false;   // a blink always follows
-}
 static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0: powered off, so nothing that goes out of date
 {
 	int keep = rot; uint8_t *px = NULL; size_t n = 0; char p[600], *k = NULL;
@@ -1877,8 +1879,9 @@ static void draw_sleep(const char *line, time_t now, time_t since)   // now == 0
 		draw_text(0, C.h - 71, C.w, line, 32, true, AL_C, 0);
 	}
 	bool night = S.night; S.night = 0;
-	if (S.deghost && now == since) wash();   // this picture stays for hours; not for the new date at midnight
-	present(RF_FULL);
+	bool deep = S.deghost && now == since;   // this picture stays for hours; not for the new date at midnight
+	if (deep) slate(true);
+	present(deep ? RF_TEXT : RF_FULL);
 	S.night = night;
 	rot = keep; set_rotation();
 }
@@ -1989,14 +1992,14 @@ static void do_sleep(const char *why)
 	}
 	long slept = plat_clock() - t0;
 	plat_sleep_end();
-	if (S.deghost) wash();   // the panel works on this while the page is prepared
+	if (S.deghost) slate(true);   // the panel works on this while the page is prepared
 	bat_note(time(NULL), 's');   // the clock has just been put right
 	logmsg("awake after %ld min, battery %d%%, suspended %d times, refused %d", slept / 60, plat_battery(NULL), naps, refused);
 	apply_light();
 	drop_gesture();
 	last_input = page_since = now_ms();
 	nap_at = cover_shut && S.sleep_cover ? last_input + 30000 : 0;
-	redraw(RF_FULL);
+	redraw(fresh ? RF_TEXT : RF_FULL);
 }
 
 // ---------------------------------------------------------------- drawing and idle work
@@ -2005,6 +2008,9 @@ static void draw(void)
 {
 	Refresh m = want_mode;
 	dirty = false; want_mode = RF_FAST; nz = 0;
+	moving = scr != drawn_scr || dlg.on != drawn_dlg || (m == RF_TEXT && scr != SC_READ);   // the last: another page of a list
+	bool whole = m == RF_FULL ? scr != SC_READ || drawn_scr != SC_READ : scr != drawn_scr && !(on_page(scr) && on_page(drawn_scr));
+	if (S.deghost && whole && !fresh) slate(S.deghost == 2 || m == RF_FULL || worn_out());   // the panel works on this while the screen is drawn
 	switch (scr) {
 	case SC_LIB: draw_library(); break;
 	case SC_READ: draw_page(); break;
@@ -2031,14 +2037,14 @@ static void draw(void)
 	}
 	if (dlg.on) draw_dialog();
 	drawn_min = time(NULL) / 60;
-	moving = scr != drawn_scr || dlg.on != drawn_dlg || (m == RF_TEXT && scr != SC_READ);   // the last: another page of a list
-	if (S.deghost && m != RF_FAST && moving) {
-		if (worn_out() || (S.deghost == 1 && scr != drawn_scr && !(on_page(scr) && on_page(drawn_scr)))) m = RF_FULL;
-		else if (S.deghost == 1 && !(scr == SC_SHEET && drawn_scr == SC_SHEET)) blink = true;   // not at every step of the text size
-		else m = MAXI(m, RF_TEXT);   // fades, and builds up traces until worn_out()
+	if (fresh) m = RF_TEXT;
+	else if (S.deghost && moving && m != RF_FAST && m != RF_FULL) {
+		bool paper = scr != SC_SHEET && drawn_scr != SC_SHEET && on_page(scr) && on_page(drawn_scr) && dlg.on == drawn_dlg;   // black on white before and after: like turning a page
+		erase = !paper && !(scr == SC_SHEET && drawn_scr == SC_SHEET);   // nor at every step of the text size
+		if (m == RF_UI) m = RF_TEXT;
 	}
 	renumbered = false; drawn_scr = scr; drawn_dlg = dlg.on; drawn_rot = rot;
-	present(m); moving = blink = false;
+	present(m); moving = erase = false;
 	if (dlg.fresh) { dlg.fresh = false; dlg.seen = now_ms(); }
 }
 
