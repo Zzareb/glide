@@ -2,6 +2,11 @@ For the **Kobo Libra 2** with Kobo software version 4.
 
 **Install or update:** copy `KoboRoot.tgz` into the hidden `.kobo` folder of the Kobo's drive, eject, and let it restart. Settings, reading positions and bookmarks are kept. Full instructions, including how to remove it, are in the [README](https://github.com/Zzareb/glide#install).
 
+## New in 2.0.1
+
+- Changing screens in the menus no longer leaves traces of the previous screen or breaks up into negative pieces: the new screen is drawn with one even blink, which takes no longer. Menus over a page blink only where they are. Settings > Page Turns > Clear Ghosts in Menus: Every Screen, When Needed or Never.
+- Going to sleep and waking up pass through a black screen, so the page and the cover no longer shine through each other.
+
 ## New in 2.0
 
 - A new look for every screen: large titles, white boxes on light grey, and a bar at the bottom for Library, To Read, Reading and Settings.
@@ -10,7 +15,7 @@ For the **Kobo Libra 2** with Kobo software version 4.
 - Text settings with the fonts side by side. They can now also be changed with no book open.
 - The library shows the book you are reading at the top, with the time left. Book details show length, time and bookmarks.
 - This week's reading day by day, and a calendar where each day fills its own ring.
-- Less ghosting in menus: changing screens uses the cleaner e-ink refresh, and worn parts of the screen are cleared with a short blink when needed. Settings > Page Turns > Clear Ghosts in Menus: Never, When Needed or Often.
+- Less ghosting in menus: changing screens uses the cleaner e-ink refresh, and worn parts of the screen are cleared with a short blink.
 - The time left in a book is now the same in the library, the control centre and on the sleep screen.
 - Settings > Display > White Background replaces the greys with thin outlines, in case they look grainy on your screen.
 
@@ -55,4 +60,4 @@ The history starts with version 1.3. Everything stays in `.adds/glide/data` on y
 - Taps while the screen is changing, a thumb resting on the glass and rotating during a search are handled properly.
 - After repeated hangs or a failed power-off, Kobo's own software comes back.
 
-Tested in a simulator and on imitated hardware. Version 1.4 has run on a real Libra 2: after the first night asleep, the battery meter showed 0% used. Versions 1.5, 1.6 and 2.0 have not been run on one yet.
+Tested in a simulator and on imitated hardware. Version 1.4 has run on a real Libra 2: after the first night asleep, the battery meter showed 0% used. Version 2.0 has run on one too; 2.0.1 has not yet.

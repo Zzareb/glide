@@ -31,7 +31,7 @@ void plat_update(const uint8_t *px, int x, int y, int w, int h, Refresh mode, bo
 	if (x < 0 || y < 0 || w < 2 || h < 2 || x + w > PANEL_W || y + h > PANEL_H) { fprintf(stderr, "BAD RECT %d %d %d %d\n", x, y, w, h); abort(); }
 	for (int r = y; r < y + h; r++) for (int c = x; c < x + w; c++) screen[r * PANEL_W + c] = px[r * PANEL_W + c] ^ (night ? 255 : 0);
 	// E-ink needs this long to finish drawing; a new large refresh before that blends the two pictures.
-	static const int dur[] = { 260, 450, 450, 450, 600 };
+	static const int dur[] = { 260, 450, 450, 450, 450 };
 	static int64_t ready;
 	if (w * h > PANEL_W * PANEL_H / 3) {
 		static int lx, ly, lw, lh;
